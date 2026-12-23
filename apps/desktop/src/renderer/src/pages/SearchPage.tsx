@@ -1,0 +1,139 @@
+import { useNavigate } from 'react-router-dom';
+import { mockBrowseCategories } from '@smile/shared';
+import { useLibrary } from '@renderer/context/LibraryContext';
+import { CoverTile } from '@renderer/components/CoverTile';
+import { TrackTable } from '@renderer/components/TrackTable';
+
+interface SearchPageProps {
+  query: string;
+  onQueryChange: (val: string) => void;
+}
+
+export function SearchPage({ query, onQueryChange }: SearchPageProps) {
+  const { tracks, albums, artists, playlists, getArtist } = useLibrary();
+  const navigate = useNavigate();
+  const q = query.trim().toLowerCase();
+
+  if (!q) {
+    return (
+      <div className="page-pad">
+        <h1 className="page-title">Browse library</h1>
+        <div className="browse-grid">
+          {mockBrowseCategories.map((cat) => (
+            <button
+              key={cat.id}
+              className="browse-tile"
+              style={{
+                background: `linear-gradient(135deg, ${cat.colors[0]}, ${cat.colors[1]})`,
+              }}
+              onClick={() =>
+                onQueryChange(cat.kind === 'downloaded' ? '2025' : cat.value)
+              }
+            >
+              {cat.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const matchedTracks = tracks.filter((t) => {
+    const artistName = getArtist(t.artistId)?.name.toLowerCase() ?? '';
+    return (
+      t.title.toLowerCase().includes(q) ||
+      t.genre.toLowerCase().includes(q) ||
+      String(t.year).includes(q) ||
+      artistName.includes(q)
+    );
+  });
+  const matchedAlbums = albums.filter((a) => a.title.toLowerCase().includes(q));
+  const matchedArtists = artists.filter((a) => a.name.toLowerCase().includes(q));
+  const matchedPlaylists = playlists.filter((p) =>
+    p.name.toLowerCase().includes(q)
+  );
+
+  return (
+    <div className="page-pad">
+      <h1 className="page-title">Results for &ldquo;{query}&rdquo;</h1>
+
+      {matchedTracks.length > 0 && (
+        <>
+          <div className="section-header">
+            <h2 className="section-title">Songs ({matchedTracks.length})</h2>
+          </div>
+          <TrackTable tracks={matchedTracks} sourceLabel={`Search: ${query}`} />
+        </>
+      )}
+
+      {matchedAlbums.length > 0 && (
+        <>
+          <div className="section-header">
+            <h2 className="section-title">Albums</h2>
+          </div>
+          <div className="card-grid">
+            {matchedAlbums.map((alb) => (
+              <button
+                key={alb.id}
+                className="media-card"
+                onClick={() => navigate(`/album/${alb.id}`)}
+              >
+                <CoverTile id={alb.id} label={alb.title} size="100%" />
+                <span className="media-card-title">{alb.title}</span>
+                <span className="media-card-sub">{alb.year}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {(matchedArtists.length > 0 || matchedPlaylists.length > 0) && (
+        <>
+          <div className="section-header">
+            <h2 className="section-title">Artists & Playlists</h2>
+          </div>
+          <div className="card-grid">
+            {matchedArtists.map((art) => (
+              <button
+                key={art.id}
+                className="media-card"
+                onClick={() => navigate(`/artist/${art.id}`)}
+              >
+                <CoverTile id={art.id} label={art.name} size="100%" round />
+                <span className="media-card-title">{art.name}</span>
+                <span className="media-card-sub">Artist</span>
+              </button>
+            ))}
+            {matchedPlaylists.map((pl) => (
+              <button
+                key={pl.id}
+                className="media-card"
+                onClick={() => navigate(`/playlist/${pl.id}`)}
+              >
+                <CoverTile
+                  id={pl.id}
+                  label={pl.name}
+                  size="100%"
+                  isLiked={pl.id === 'pl-liked'}
+                />
+                <span className="media-card-title">{pl.name}</span>
+                <span className="media-card-sub">
+                  Playlist · {pl.trackIds.length} songs
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {matchedTracks.length === 0 &&
+        matchedAlbums.length === 0 &&
+        matchedArtists.length === 0 &&
+        matchedPlaylists.length === 0 && (
+          <p style={{ color: '#B3B3B3', marginTop: 24 }}>
+            No matches in your library for &ldquo;{query}&rdquo;.
+          </p>
+        )}
+    </div>
+  );
+}

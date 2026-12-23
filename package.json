@@ -1,0 +1,20 @@
+{
+  "name": "smile",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "typecheck:shared": "npm --workspace=@smile/shared run typecheck",
+    "typecheck:mobile": "npm --workspace=@smile/mobile run typecheck",
+    "typecheck:desktop": "npm --workspace=@smile/desktop run typecheck",
+    "dev:desktop": "npm --workspace=@smile/desktop run dev",
+    "build:desktop": "npm --workspace=@smile/desktop run build",
+    "start:mobile": "npm --workspace=@smile/mobile run start"
+  },
+  "allowScripts": {
+    "electron@36.9.5": true,
+    "esbuild@0.25.12": true
+  }
+}
