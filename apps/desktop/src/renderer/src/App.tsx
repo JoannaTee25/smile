@@ -1,17 +1,17 @@
 import { useState } from 'react';
 import { HashRouter, Route, Routes } from 'react-router-dom';
-import { LibraryProvider } from '@renderer/context/LibraryContext';
-import { PlayerProvider } from '@renderer/context/PlayerContext';
-import { Sidebar } from '@renderer/components/Sidebar';
-import { TopBar } from '@renderer/components/TopBar';
-import { PlayerBar } from '@renderer/components/PlayerBar';
-import { HomePage } from '@renderer/pages/HomePage';
-import { SearchPage } from '@renderer/pages/SearchPage';
-import { DetailPage } from '@renderer/pages/DetailPage';
-import { UploadPage } from '@renderer/pages/UploadPage';
-import { ManagePage } from '@renderer/pages/ManagePage';
-import { PairPhonePage } from '@renderer/pages/PairPhonePage';
-import { SettingsPage } from '@renderer/pages/SettingsPage';
+import { AppProviders } from '@renderer/modules/shell/AppProviders';
+import { Sidebar } from '@renderer/modules/shell/Sidebar';
+import { TopBar } from '@renderer/modules/shell/TopBar';
+import { PlayerBar } from '@renderer/modules/player/PlayerBar';
+import { MusicHomePage } from '@renderer/modules/music/MusicHomePage';
+import { MusicSearchPage } from '@renderer/modules/music/MusicSearchPage';
+import { MusicDetailPage } from '@renderer/modules/music/MusicDetailPage';
+import { MusicManagePage } from '@renderer/modules/music/MusicManagePage';
+import { PlaylistDetailPage } from '@renderer/modules/playlist/PlaylistDetailPage';
+import { MusicUploadPage } from '@renderer/modules/upload/MusicUploadPage';
+import { PairPhonePage } from '@renderer/modules/sync/PairPhonePage';
+import { UserSettingsPage } from '@renderer/modules/user/UserSettingsPage';
 
 function AppShell() {
   const [query, setQuery] = useState('');
@@ -23,21 +23,18 @@ function AppShell() {
         <TopBar query={query} onQueryChange={setQuery} />
         <div className="main-scroll">
           <Routes>
-            <Route path="/" element={<HomePage />} />
+            <Route path="/" element={<MusicHomePage />} />
             <Route
               path="/search"
-              element={<SearchPage query={query} onQueryChange={setQuery} />}
+              element={<MusicSearchPage query={query} onQueryChange={setQuery} />}
             />
-            <Route path="/album/:id" element={<DetailPage kind="album" />} />
-            <Route path="/artist/:id" element={<DetailPage kind="artist" />} />
-            <Route
-              path="/playlist/:id"
-              element={<DetailPage kind="playlist" />}
-            />
-            <Route path="/upload" element={<UploadPage />} />
-            <Route path="/manage" element={<ManagePage />} />
+            <Route path="/album/:id" element={<MusicDetailPage kind="album" />} />
+            <Route path="/artist/:id" element={<MusicDetailPage kind="artist" />} />
+            <Route path="/playlist/:id" element={<PlaylistDetailPage />} />
+            <Route path="/upload" element={<MusicUploadPage />} />
+            <Route path="/manage" element={<MusicManagePage />} />
             <Route path="/pair" element={<PairPhonePage />} />
-            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/settings" element={<UserSettingsPage />} />
           </Routes>
         </div>
       </main>
@@ -49,11 +46,9 @@ function AppShell() {
 export function App() {
   return (
     <HashRouter>
-      <LibraryProvider>
-        <PlayerProvider>
-          <AppShell />
-        </PlayerProvider>
-      </LibraryProvider>
+      <AppProviders>
+        <AppShell />
+      </AppProviders>
     </HashRouter>
   );
 }

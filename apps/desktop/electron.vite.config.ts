@@ -5,6 +5,16 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
+    resolve: {
+      alias: {
+        '@smile/shared': resolve('../../packages/shared/src/index.ts'),
+      },
+    },
+    build: {
+      rollupOptions: {
+        external: ['node:sqlite'],
+      },
+    },
   },
   preload: {
     plugins: [externalizeDepsPlugin()],

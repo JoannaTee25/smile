@@ -4,7 +4,7 @@ import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@smile/shared';
-import { MiniPlayer } from '@/components/MiniPlayer';
+import { MiniPlayer } from '@/modules/player/MiniPlayer';
 
 interface TabBarProps {
   state: { routes: { key: string; name: string }[]; index: number };
