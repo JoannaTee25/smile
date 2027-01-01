@@ -1,0 +1,256 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { LibraryDatabase } from '../src/main/modules/music/library.db.ts';
+import {
+  commitStagedUpload,
+  processMp3Files,
+} from '../src/main/modules/upload/mp3.importer.ts';
+import { parseByteRange } from '../src/main/modules/player/byte-range.ts';
+
+// Valid 1x1 transparent PNG (67 bytes)
+const TINY_PNG = Buffer.from(
+  '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+  'hex'
+);
+
+function encodeSyncsafe(n) {
+  return Buffer.from([
+    (n >> 21) & 0x7f,
+    (n >> 14) & 0x7f,
+    (n >> 7) & 0x7f,
+    n & 0x7f,
+  ]);
+}
+
+function id3TextFrame(id, text) {
+  const payload = Buffer.concat([
+    Buffer.from([0x03]), // UTF-8
+    Buffer.from(text, 'utf-8'),
+  ]);
+  const header = Buffer.alloc(10);
+  header.write(id, 0, 'ascii');
+  header.writeUInt32BE(payload.length, 4);
+  return Buffer.concat([header, payload]);
+}
+
+function id3ApicFrame(mime, imageBuffer) {
+  const payload = Buffer.concat([
+    Buffer.from([0x00]), // ISO-8859-1
+    Buffer.from(mime, 'ascii'),
+    Buffer.from([0x00]),
+    Buffer.from([0x03]), // Cover (front)
+    Buffer.from([0x00]), // empty description
+    imageBuffer,
+  ]);
+  const header = Buffer.alloc(10);
+  header.write('APIC', 0, 'ascii');
+  header.writeUInt32BE(payload.length, 4);
+  return Buffer.concat([header, payload]);
+}
+
+function buildSyntheticMp3(tags, includeCover = false) {
+  const frames = [];
+  for (const [key, val] of Object.entries(tags)) {
+    frames.push(id3TextFrame(key, val));
+  }
+  if (includeCover) {
+    frames.push(id3ApicFrame('image/png', TINY_PNG));
+  }
+  const body = Buffer.concat(frames);
+  const id3Header = Buffer.concat([
+    Buffer.from('ID3', 'ascii'),
+    Buffer.from([0x03, 0x00, 0x00]),
+    encodeSyncsafe(body.length),
+  ]);
+
+  // MPEG-1 Layer III, 128 kbps, 44.1 kHz, Joint Stereo (417 bytes per frame, ~26.1 ms)
+  const audioFrames = [];
+  for (let i = 0; i < 40; i++) {
+    const frame = Buffer.alloc(417);
+    frame[0] = 0xff;
+    frame[1] = 0xfb;
+    frame[2] = 0x90;
+    frame[3] = 0x64;
+    audioFrames.push(frame);
+  }
+  return Buffer.concat([id3Header, body, ...audioFrames]);
+}
+
+async function run() {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'smile-phase2-'));
+  const incomingDir = path.join(tempRoot, 'incoming');
+  const libraryDir = path.join(tempRoot, 'library');
+  fs.mkdirSync(incomingDir, { recursive: true });
+
+  const song1Path = path.join(incomingDir, 'song1.mp3');
+  const song1DupPath = path.join(incomingDir, 'song1_dup.mp3');
+  const missingArtistPath = path.join(incomingDir, 'missing_artist.mp3');
+  const badTextPath = path.join(incomingDir, 'readme.txt');
+
+  const song1Bytes = buildSyntheticMp3(
+    {
+      TIT2: 'Sky Postcard',
+      TPE1: 'Mina Harbor',
+      TALB: 'Postcards',
+      TRCK: '1',
+      TYER: '2026',
+      TCON: 'Indie Pop',
+    },
+    true
+  );
+  fs.writeFileSync(song1Path, song1Bytes);
+  fs.writeFileSync(song1DupPath, song1Bytes);
+  fs.writeFileSync(
+    missingArtistPath,
+    buildSyntheticMp3({ TIT2: 'Voice Memo', TALB: 'Demos', TYER: '2026' }, false)
+  );
+  fs.writeFileSync(badTextPath, 'not an mp3 file');
+
+  const db = new LibraryDatabase(libraryDir);
+  try {
+    // 1. Process all 4 files
+    const items = await processMp3Files(
+      [badTextPath, song1Path, song1DupPath, missingArtistPath],
+      db,
+      libraryDir
+    );
+    assert.equal(items.length, 4);
+
+    assert.equal(items[0].status, 'invalid', 'non-mp3 should be invalid');
+    assert.equal(items[1].status, 'uploaded', 'song1.mp3 should import');
+    assert.equal(items[2].status, 'duplicate', 'copy should be skipped as duplicate');
+    assert.equal(items[3].status, 'missing-meta', 'missing artist should stage');
+
+    // Check extracted files & DB snapshot
+    const track1Id = items[1].trackId;
+    assert.ok(track1Id, 'uploaded item should carry trackId');
+    assert.ok(
+      fs.existsSync(path.join(libraryDir, 'tracks', `${track1Id}.mp3`)),
+      'mp3 should be copied into tracks/'
+    );
+    const snap1 = db.getSnapshot();
+    assert.equal(snap1.tracks.length, 1);
+    assert.equal(snap1.albums.length, 1);
+    assert.equal(snap1.artists.length, 1);
+    assert.equal(snap1.tracks[0].title, 'Sky Postcard');
+    assert.equal(snap1.tracks[0].genre, 'Indie Pop');
+    assert.equal(snap1.tracks[0].year, 2026);
+    assert.equal(snap1.tracks[0].trackNo, 1);
+    assert.ok(snap1.tracks[0].durationMs > 0, 'duration should be parsed');
+    assert.ok(
+      snap1.tracks[0].coverUrl?.startsWith('smile-media://cover/'),
+      'embedded cover should be extracted'
+    );
+    assert.ok(items[1].coverFileName?.endsWith('.png'), 'png cover expected');
+    assert.ok(
+      fs.existsSync(path.join(libraryDir, 'covers', items[1].coverFileName)),
+      'cover file should exist on disk'
+    );
+
+    // 2. Commit staged missing-artist upload
+    const staged = items[3];
+    const committed = await commitStagedUpload(
+      {
+        sourcePath: staged.sourcePath,
+        title: 'Voice Memo Fixed',
+        artist: 'Theo Park',
+        album: 'Demos',
+        albumArtist: 'Theo Park',
+        trackNo: 1,
+        discNo: 1,
+        year: 2026,
+        genre: 'Acoustic',
+        existingCoverFileName: staged.coverFileName,
+      },
+      db,
+      libraryDir
+    );
+    assert.equal(committed.status, 'uploaded');
+    const snap2 = db.getSnapshot();
+    assert.equal(snap2.tracks.length, 2);
+    assert.equal(snap2.artists.length, 2);
+
+    // 3. Likes & playlists persistence
+    const afterLike = db.toggleLike(track1Id);
+    const likedPl = afterLike.playlists.find((p) => p.id === 'pl-liked');
+    assert.ok(likedPl?.trackIds.includes(track1Id), 'track should be in Liked Songs');
+
+    const { playlist: customPl } = db.createPlaylist('Study Mix');
+    const afterAdd = db.addTrackToPlaylist(customPl.id, track1Id);
+    assert.ok(
+      afterAdd.playlists.find((p) => p.id === customPl.id)?.trackIds.includes(track1Id),
+      'track should be added to custom playlist'
+    );
+    const afterRemove = db.removeTrackFromPlaylist(customPl.id, track1Id);
+    assert.equal(
+      afterRemove.playlists.find((p) => p.id === customPl.id)?.trackIds.length,
+      0,
+      'track should be removed from custom playlist'
+    );
+
+    // 4. Metadata edit + orphan cleanup
+    const afterEdit = db.updateTracksMetadata([track1Id], {
+      artist: 'Velvet Lantern',
+      album: 'New Horizon',
+      genre: 'Synthwave',
+    });
+    const editedTrack = afterEdit.tracks.find((t) => t.id === track1Id);
+    assert.equal(editedTrack?.genre, 'Synthwave');
+    assert.ok(
+      !afterEdit.artists.some((a) => a.name === 'Mina Harbor'),
+      'orphaned artist Mina Harbor should be soft-deleted'
+    );
+    assert.ok(
+      !afterEdit.albums.some((a) => a.title === 'Postcards'),
+      'orphaned album Postcards should be soft-deleted'
+    );
+
+    // 5. Soft delete + physical file removal + tombstone + re-import
+    const track1AudioPath = path.join(libraryDir, 'tracks', `${track1Id}.mp3`);
+    assert.ok(fs.existsSync(track1AudioPath));
+    const afterDelete = db.deleteTracks([track1Id]);
+    assert.equal(afterDelete.tracks.length, 1);
+    assert.ok(!fs.existsSync(track1AudioPath), 'physical mp3 should be deleted');
+    const tombstone = db.getRawTrackTombstone(track1Id);
+    assert.ok(tombstone?.deletedAt, 'deleted_at tombstone should be recorded');
+
+    const reimported = await processMp3Files([song1Path], db, libraryDir);
+    assert.equal(reimported[0].status, 'uploaded', 'deleted track can be re-imported');
+    assert.equal(db.getSnapshot().tracks.length, 2);
+
+    // 6. Byte-range parsing
+    assert.deepEqual(parseByteRange(null, 1000), {
+      start: 0,
+      end: 999,
+      partial: false,
+    });
+    assert.deepEqual(parseByteRange('bytes=0-63', 1000), {
+      start: 0,
+      end: 63,
+      partial: true,
+    });
+    assert.deepEqual(parseByteRange('bytes=500-', 1000), {
+      start: 500,
+      end: 999,
+      partial: true,
+    });
+    assert.deepEqual(parseByteRange('bytes=-100', 1000), {
+      start: 900,
+      end: 999,
+      partial: true,
+    });
+    assert.equal(parseByteRange('bytes=2000-3000', 1000), null);
+
+    console.log('PASS: All Phase 2 integration checks succeeded!');
+  } finally {
+    db.close();
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+}
+
+run().catch((err) => {
+  console.error('FAIL:', err);
+  process.exit(1);
+});

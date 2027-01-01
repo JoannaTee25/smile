@@ -1,8 +1,59 @@
-import { contextBridge } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type {
+  DesktopSettings,
+  StagedUploadCommit,
+  TrackMetadataPatch,
+  UploadQueueItem,
+} from '@smile/shared';
 
 const smileApi = {
   platform: process.platform,
-  appVersion: '0.1.0',
+  appVersion: '0.2.0',
+
+  getPathForFile: (file: File): string => webUtils.getPathForFile(file),
+
+  getSnapshot: () => ipcRenderer.invoke('library:getSnapshot'),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  updateSettings: (patch: Partial<DesktopSettings>) =>
+    ipcRenderer.invoke('settings:update', patch),
+
+  pickMusicFolder: () => ipcRenderer.invoke('dialog:pickMusicFolder'),
+  pickMp3Files: () => ipcRenderer.invoke('dialog:pickMp3Files'),
+  pickMp3Folder: () => ipcRenderer.invoke('dialog:pickMp3Folder'),
+  pickCoverImage: () => ipcRenderer.invoke('dialog:pickCoverImage'),
+
+  importFiles: (filePaths: string[]) =>
+    ipcRenderer.invoke('upload:importFiles', filePaths),
+  commitStagedUpload: (payload: StagedUploadCommit) =>
+    ipcRenderer.invoke('upload:commitStaged', payload),
+
+  updateTracksMetadata: (trackIds: string[], patch: TrackMetadataPatch) =>
+    ipcRenderer.invoke('music:updateTracksMetadata', trackIds, patch),
+  deleteTracks: (trackIds: string[]) =>
+    ipcRenderer.invoke('music:deleteTracks', trackIds),
+  toggleLike: (trackId: string) =>
+    ipcRenderer.invoke('music:toggleLike', trackId),
+
+  createPlaylist: (name: string) => ipcRenderer.invoke('playlist:create', name),
+  deletePlaylist: (playlistId: string) =>
+    ipcRenderer.invoke('playlist:delete', playlistId),
+  addTrackToPlaylist: (playlistId: string, trackId: string) =>
+    ipcRenderer.invoke('playlist:addTrack', playlistId, trackId),
+  removeTrackFromPlaylist: (playlistId: string, trackId: string) =>
+    ipcRenderer.invoke('playlist:removeTrack', playlistId, trackId),
+
+  recordPlay: (trackId: string) =>
+    ipcRenderer.invoke('player:recordPlay', trackId),
+
+  onUploadProgress: (callback: (item: UploadQueueItem) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, item: UploadQueueItem) => {
+      callback(item);
+    };
+    ipcRenderer.on('upload:progress', listener);
+    return () => {
+      ipcRenderer.removeListener('upload:progress', listener);
+    };
+  },
 };
 
 contextBridge.exposeInMainWorld('smile', smileApi);

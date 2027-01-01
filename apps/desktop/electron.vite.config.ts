@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
+    plugins: [externalizeDepsPlugin({ exclude: ['@smile/shared'] })],
     resolve: {
       alias: {
         '@smile/shared': resolve('../../packages/shared/src/index.ts'),
@@ -17,7 +17,7 @@ export default defineConfig({
     },
   },
   preload: {
-    plugins: [externalizeDepsPlugin()],
+    plugins: [externalizeDepsPlugin({ exclude: ['@smile/shared'] })],
   },
   renderer: {
     resolve: {

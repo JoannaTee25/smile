@@ -1,93 +1,66 @@
-import React, { createContext, useContext, useMemo, useState } from 'react';
-import { type Playlist, mockPlaylists } from '@smile/shared';
+import React, { createContext, useCallback, useContext } from 'react';
+import type { Playlist } from '@smile/shared';
 import { useMusic } from '../music/MusicContext';
 
 interface PlaylistContextValue {
   playlists: Playlist[];
-  createPlaylist: (name: string) => Playlist;
-  addTrackToPlaylist: (playlistId: string, trackId: string) => void;
-  removeTrackFromPlaylist: (playlistId: string, trackId: string) => void;
+  createPlaylist: (name: string) => Promise<Playlist | null>;
+  deletePlaylist: (playlistId: string) => Promise<void>;
+  addTrackToPlaylist: (playlistId: string, trackId: string) => Promise<void>;
+  removeTrackFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;
 }
 
 const PlaylistContext = createContext<PlaylistContextValue | null>(null);
 
 export function PlaylistProvider({ children }: { children: React.ReactNode }) {
-  const { tracks } = useMusic();
-  const [customPlaylists, setCustomPlaylists] = useState<Playlist[]>(() =>
-    mockPlaylists.filter((pl) => pl.id !== 'pl-liked')
+  const { playlists, applySnapshot } = useMusic();
+
+  const createPlaylist = useCallback(
+    async (name: string): Promise<Playlist | null> => {
+      if (!window.smile) return null;
+      const res = await window.smile.createPlaylist(name);
+      applySnapshot(res.snapshot);
+      return res.playlist;
+    },
+    [applySnapshot]
   );
 
-  const activeTrackIds = useMemo(
-    () => new Set(tracks.map((t) => t.id)),
-    [tracks]
+  const deletePlaylist = useCallback(
+    async (playlistId: string) => {
+      if (!window.smile) return;
+      const snapshot = await window.smile.deletePlaylist(playlistId);
+      applySnapshot(snapshot);
+    },
+    [applySnapshot]
   );
 
-  // Liked Songs is derived directly from tracks so likes stay in sync with no duplicate state.
-  const playlists = useMemo<Playlist[]>(() => {
-    const likedTemplate = mockPlaylists.find((pl) => pl.id === 'pl-liked');
-    const likedPlaylist: Playlist = {
-      id: 'pl-liked',
-      name: likedTemplate?.name ?? 'Liked Songs',
-      description:
-        likedTemplate?.description ?? 'Every track you tapped the heart on',
-      trackIds: tracks.filter((t) => t.liked).map((t) => t.id),
-      updatedAt: likedTemplate?.updatedAt ?? new Date().toISOString(),
-      isSystem: true,
-    };
+  const addTrackToPlaylist = useCallback(
+    async (playlistId: string, trackId: string) => {
+      if (!window.smile) return;
+      const snapshot = await window.smile.addTrackToPlaylist(playlistId, trackId);
+      applySnapshot(snapshot);
+    },
+    [applySnapshot]
+  );
 
-    const filteredCustom = customPlaylists.map((pl) => ({
-      ...pl,
-      trackIds: pl.trackIds.filter((id) => activeTrackIds.has(id)),
-    }));
-
-    return [likedPlaylist, ...filteredCustom];
-  }, [tracks, customPlaylists, activeTrackIds]);
-
-  const createPlaylist = (name: string): Playlist => {
-    const newPl: Playlist = {
-      id: `pl-${Date.now()}`,
-      name: name.trim() || `Playlist ${customPlaylists.length + 1}`,
-      description: 'Created on Smile Desktop',
-      trackIds: [],
-      updatedAt: new Date().toISOString(),
-    };
-    setCustomPlaylists((prev) => [...prev, newPl]);
-    return newPl;
-  };
-
-  const addTrackToPlaylist = (playlistId: string, trackId: string) => {
-    if (playlistId === 'pl-liked') return;
-    setCustomPlaylists((prev) =>
-      prev.map((pl) => {
-        if (pl.id !== playlistId || pl.trackIds.includes(trackId)) return pl;
-        return {
-          ...pl,
-          trackIds: [...pl.trackIds, trackId],
-          updatedAt: new Date().toISOString(),
-        };
-      })
-    );
-  };
-
-  const removeTrackFromPlaylist = (playlistId: string, trackId: string) => {
-    if (playlistId === 'pl-liked') return;
-    setCustomPlaylists((prev) =>
-      prev.map((pl) => {
-        if (pl.id !== playlistId) return pl;
-        return {
-          ...pl,
-          trackIds: pl.trackIds.filter((id) => id !== trackId),
-          updatedAt: new Date().toISOString(),
-        };
-      })
-    );
-  };
+  const removeTrackFromPlaylist = useCallback(
+    async (playlistId: string, trackId: string) => {
+      if (!window.smile) return;
+      const snapshot = await window.smile.removeTrackFromPlaylist(
+        playlistId,
+        trackId
+      );
+      applySnapshot(snapshot);
+    },
+    [applySnapshot]
+  );
 
   return (
     <PlaylistContext.Provider
       value={{
         playlists,
         createPlaylist,
+        deletePlaylist,
         addTrackToPlaylist,
         removeTrackFromPlaylist,
       }}

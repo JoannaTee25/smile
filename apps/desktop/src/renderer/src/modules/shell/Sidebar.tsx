@@ -21,9 +21,9 @@ export function Sidebar() {
   const [filter, setFilter] = useState<Filter>('all');
   const navigate = useNavigate();
 
-  const handleCreatePlaylist = () => {
-    const pl = createPlaylist(`My Playlist #${playlists.length}`);
-    navigate(`/playlist/${pl.id}`);
+  const handleCreatePlaylist = async () => {
+    const pl = await createPlaylist(`My Playlist #${playlists.length}`);
+    if (pl) navigate(`/playlist/${pl.id}`);
   };
 
   return (
@@ -85,7 +85,7 @@ export function Sidebar() {
           <button
             className="icon-btn"
             title="Create playlist"
-            onClick={handleCreatePlaylist}
+            onClick={() => void handleCreatePlaylist()}
           >
             <Plus size={18} />
           </button>
@@ -98,7 +98,11 @@ export function Sidebar() {
               className={`chip${filter === item ? ' active' : ''}`}
               onClick={() => setFilter(item)}
             >
-              {item === 'all' ? 'All' : item === 'playlists' ? 'Playlists' : 'Albums'}
+              {item === 'all'
+                ? 'All'
+                : item === 'playlists'
+                ? 'Playlists'
+                : 'Albums'}
             </button>
           ))}
         </div>
@@ -109,18 +113,22 @@ export function Sidebar() {
               <NavLink
                 key={pl.id}
                 to={`/playlist/${pl.id}`}
-                className={({ isActive }) => `lib-row${isActive ? ' active' : ''}`}
+                className={({ isActive }) =>
+                  `lib-row${isActive ? ' active' : ''}`
+                }
               >
                 <CoverTile
                   id={pl.id}
                   label={pl.name}
+                  coverUrl={pl.coverUrl}
                   size={42}
                   isLiked={pl.id === 'pl-liked'}
                 />
                 <div className="lib-row-text">
                   <span className="lib-row-title">{pl.name}</span>
                   <span className="lib-row-sub">
-                    Playlist · {pl.trackIds.length} songs
+                    Playlist · {pl.trackIds.length} song
+                    {pl.trackIds.length === 1 ? '' : 's'}
                   </span>
                 </div>
               </NavLink>
@@ -133,9 +141,16 @@ export function Sidebar() {
                 <NavLink
                   key={alb.id}
                   to={`/album/${alb.id}`}
-                  className={({ isActive }) => `lib-row${isActive ? ' active' : ''}`}
+                  className={({ isActive }) =>
+                    `lib-row${isActive ? ' active' : ''}`
+                  }
                 >
-                  <CoverTile id={alb.id} label={alb.title} size={42} />
+                  <CoverTile
+                    id={alb.id}
+                    label={alb.title}
+                    coverUrl={alb.coverUrl}
+                    size={42}
+                  />
                   <div className="lib-row-text">
                     <span className="lib-row-title">{alb.title}</span>
                     <span className="lib-row-sub">

@@ -1,6 +1,51 @@
+import type {
+  DesktopSettings,
+  LibrarySnapshot,
+  Playlist,
+  StagedUploadCommit,
+  TrackMetadataPatch,
+  UploadQueueItem,
+} from '@smile/shared';
+
 export interface SmileApi {
   platform: NodeJS.Platform;
   appVersion: string;
+  getPathForFile: (file: File) => string;
+  getSnapshot: () => Promise<LibrarySnapshot>;
+  getSettings: () => Promise<DesktopSettings>;
+  updateSettings: (
+    patch: Partial<DesktopSettings>
+  ) => Promise<{ settings: DesktopSettings; snapshot: LibrarySnapshot }>;
+  pickMusicFolder: () => Promise<string | null>;
+  pickMp3Files: () => Promise<string[]>;
+  pickMp3Folder: () => Promise<string[]>;
+  pickCoverImage: () => Promise<string | null>;
+  importFiles: (
+    filePaths: string[]
+  ) => Promise<{ items: UploadQueueItem[]; snapshot: LibrarySnapshot }>;
+  commitStagedUpload: (
+    payload: StagedUploadCommit
+  ) => Promise<{ item: UploadQueueItem; snapshot: LibrarySnapshot }>;
+  updateTracksMetadata: (
+    trackIds: string[],
+    patch: TrackMetadataPatch
+  ) => Promise<LibrarySnapshot>;
+  deleteTracks: (trackIds: string[]) => Promise<LibrarySnapshot>;
+  toggleLike: (trackId: string) => Promise<LibrarySnapshot>;
+  createPlaylist: (
+    name: string
+  ) => Promise<{ playlist: Playlist; snapshot: LibrarySnapshot }>;
+  deletePlaylist: (playlistId: string) => Promise<LibrarySnapshot>;
+  addTrackToPlaylist: (
+    playlistId: string,
+    trackId: string
+  ) => Promise<LibrarySnapshot>;
+  removeTrackFromPlaylist: (
+    playlistId: string,
+    trackId: string
+  ) => Promise<LibrarySnapshot>;
+  recordPlay: (trackId: string) => Promise<void>;
+  onUploadProgress: (callback: (item: UploadQueueItem) => void) => () => void;
 }
 
 declare global {

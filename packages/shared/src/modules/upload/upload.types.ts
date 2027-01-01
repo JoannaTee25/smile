@@ -24,6 +24,21 @@ export interface UploadQueueItem {
   sourcePath?: string;
   trackId?: string;
   coverUrl?: string | null;
+  coverFileName?: string | null;
   durationMs?: number;
   sha256?: string;
+}
+
+export interface StagedUploadCommit {
+  sourcePath: string;
+  title: string;
+  artist: string;
+  album: string;
+  albumArtist: string;
+  trackNo: number;
+  discNo: number;
+  year: number;
+  genre: string;
+  coverImagePath?: string;
+  existingCoverFileName?: string | null;
 }

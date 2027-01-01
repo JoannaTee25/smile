@@ -17,6 +17,7 @@ export function MusicDetailPage({ kind }: MusicDetailPageProps) {
 
   let title = '';
   let subtitle = '';
+  let coverUrl: string | null | undefined = null;
   const coverId = id ?? 'alb-1';
   let isRound = false;
   let list = tracks;
@@ -26,12 +27,16 @@ export function MusicDetailPage({ kind }: MusicDetailPageProps) {
     if (!album) return <div className="page-pad">Album not found.</div>;
     const artist = getArtist(album.artistId);
     title = album.title;
+    coverUrl = album.coverUrl;
     list = tracks.filter((t) => t.albumId === album.id);
-    subtitle = `${artist?.name ?? 'Unknown'} · ${album.year} · ${list.length} songs`;
+    subtitle = `${artist?.name ?? 'Unknown'}${
+      album.year > 0 ? ` · ${album.year}` : ''
+    } · ${list.length} song${list.length === 1 ? '' : 's'}`;
   } else {
     const artist = artists.find((a) => a.id === id);
     if (!artist) return <div className="page-pad">Artist not found.</div>;
     title = artist.name;
+    coverUrl = artist.imageUrl;
     isRound = true;
     list = tracks.filter((t) => t.artistId === artist.id);
     subtitle = `${artist.monthlyLabel}`;
@@ -53,6 +58,7 @@ export function MusicDetailPage({ kind }: MusicDetailPageProps) {
         <CoverTile
           id={coverId}
           label={title}
+          coverUrl={coverUrl}
           size={190}
           round={isRound}
           fontSize={64}
@@ -79,7 +85,12 @@ export function MusicDetailPage({ kind }: MusicDetailPageProps) {
             }
           }}
         >
-          <Play size={24} fill="#0b0e14" color="#0b0e14" style={{ marginLeft: 3 }} />
+          <Play
+            size={24}
+            fill="#0b0e14"
+            color="#0b0e14"
+            style={{ marginLeft: 3 }}
+          />
         </button>
         <button className="icon-btn" onClick={toggleShuffle} title="Shuffle">
           <Shuffle size={22} color={shuffle ? '#38BDF8' : '#B3B3B3'} />

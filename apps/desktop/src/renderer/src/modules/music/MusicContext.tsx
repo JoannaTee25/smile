@@ -1,80 +1,146 @@
-import React, { createContext, useContext, useMemo, useState } from 'react';
-import {
-  type Album,
-  type Artist,
-  type Track,
-  mockAlbums,
-  mockArtists,
-  mockTracks,
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import type {
+  Album,
+  Artist,
+  LibrarySnapshot,
+  Playlist,
+  Track,
+  TrackMetadataPatch,
 } from '@smile/shared';
 
 interface MusicContextValue {
   artists: Artist[];
   albums: Album[];
   tracks: Track[];
+  playlists: Playlist[];
+  totalBytes: number;
+  loading: boolean;
+  error: string | null;
   getArtist: (id: string) => Artist | undefined;
   getAlbum: (id: string) => Album | undefined;
   getTrack: (id: string) => Track | undefined;
-  toggleLike: (trackId: string) => void;
-  deleteTracks: (trackIds: string[]) => void;
-  updateTrackMeta: (
-    trackId: string,
-    patch: Partial<Pick<Track, 'title' | 'genre' | 'year' | 'trackNo'>>
-  ) => void;
+  applySnapshot: (snapshot: LibrarySnapshot) => void;
+  refreshSnapshot: () => Promise<void>;
+  toggleLike: (trackId: string) => Promise<void>;
+  deleteTracks: (trackIds: string[]) => Promise<void>;
+  updateTracksMetadata: (
+    trackIds: string[],
+    patch: TrackMetadataPatch
+  ) => Promise<void>;
+  pickCoverImage: () => Promise<string | null>;
 }
 
 const MusicContext = createContext<MusicContextValue | null>(null);
 
+const EMPTY_SNAPSHOT: LibrarySnapshot = {
+  artists: [],
+  albums: [],
+  tracks: [],
+  playlists: [],
+  totalBytes: 0,
+};
+
 export function MusicProvider({ children }: { children: React.ReactNode }) {
-  const [artists] = useState<Artist[]>(mockArtists);
-  const [albums] = useState<Album[]>(mockAlbums);
-  const [tracks, setTracks] = useState<Track[]>(mockTracks);
+  const [snapshot, setSnapshot] = useState<LibrarySnapshot>(EMPTY_SNAPSHOT);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const applySnapshot = useCallback((next: LibrarySnapshot) => {
+    setSnapshot(next);
+    setError(null);
+  }, []);
+
+  const refreshSnapshot = useCallback(async () => {
+    if (!window.smile) {
+      setLoading(false);
+      return;
+    }
+    try {
+      const next = await window.smile.getSnapshot();
+      setSnapshot(next);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load library');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshSnapshot();
+  }, [refreshSnapshot]);
 
   const artistMap = useMemo(
-    () => Object.fromEntries(artists.map((a) => [a.id, a])),
-    [artists]
+    () => Object.fromEntries(snapshot.artists.map((a) => [a.id, a])),
+    [snapshot.artists]
   );
   const albumMap = useMemo(
-    () => Object.fromEntries(albums.map((a) => [a.id, a])),
-    [albums]
+    () => Object.fromEntries(snapshot.albums.map((a) => [a.id, a])),
+    [snapshot.albums]
   );
   const trackMap = useMemo(
-    () => Object.fromEntries(tracks.map((t) => [t.id, t])),
-    [tracks]
+    () => Object.fromEntries(snapshot.tracks.map((t) => [t.id, t])),
+    [snapshot.tracks]
   );
 
-  const toggleLike = (trackId: string) => {
-    setTracks((prev) =>
-      prev.map((t) => (t.id === trackId ? { ...t, liked: !t.liked } : t))
-    );
-  };
+  const toggleLike = useCallback(
+    async (trackId: string) => {
+      if (!window.smile) return;
+      const next = await window.smile.toggleLike(trackId);
+      applySnapshot(next);
+    },
+    [applySnapshot]
+  );
 
-  const deleteTracks = (trackIds: string[]) => {
-    const set = new Set(trackIds);
-    setTracks((prev) => prev.filter((t) => !set.has(t.id)));
-  };
+  const deleteTracks = useCallback(
+    async (trackIds: string[]) => {
+      if (!window.smile || trackIds.length === 0) return;
+      const next = await window.smile.deleteTracks(trackIds);
+      applySnapshot(next);
+    },
+    [applySnapshot]
+  );
 
-  const updateTrackMeta = (
-    trackId: string,
-    patch: Partial<Pick<Track, 'title' | 'genre' | 'year' | 'trackNo'>>
-  ) => {
-    setTracks((prev) =>
-      prev.map((t) => (t.id === trackId ? { ...t, ...patch } : t))
-    );
-  };
+  const updateTracksMetadata = useCallback(
+    async (trackIds: string[], patch: TrackMetadataPatch) => {
+      if (!window.smile || trackIds.length === 0) return;
+      const next = await window.smile.updateTracksMetadata(trackIds, patch);
+      applySnapshot(next);
+    },
+    [applySnapshot]
+  );
+
+  const pickCoverImage = useCallback(async (): Promise<string | null> => {
+    if (!window.smile) return null;
+    return window.smile.pickCoverImage();
+  }, []);
 
   return (
     <MusicContext.Provider
       value={{
-        artists,
-        albums,
-        tracks,
+        artists: snapshot.artists,
+        albums: snapshot.albums,
+        tracks: snapshot.tracks,
+        playlists: snapshot.playlists,
+        totalBytes: snapshot.totalBytes,
+        loading,
+        error,
         getArtist: (id) => artistMap[id],
         getAlbum: (id) => albumMap[id],
         getTrack: (id) => trackMap[id],
+        applySnapshot,
+        refreshSnapshot,
         toggleLike,
         deleteTracks,
-        updateTrackMeta,
+        updateTracksMetadata,
+        pickCoverImage,
       }}
     >
       {children}

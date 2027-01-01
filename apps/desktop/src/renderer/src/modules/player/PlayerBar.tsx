@@ -21,9 +21,11 @@ export function PlayerBar() {
     currentTrack,
     isPlaying,
     progressMs,
+    durationMs,
     shuffle,
     repeat,
     volume,
+    playbackError,
     togglePlay,
     next,
     prev,
@@ -35,7 +37,6 @@ export function PlayerBar() {
 
   const artist = currentTrack ? getArtist(currentTrack.artistId) : undefined;
   const album = currentTrack ? getAlbum(currentTrack.albumId) : undefined;
-  const duration = currentTrack?.durationMs ?? 0;
 
   return (
     <footer className="player-bar">
@@ -45,6 +46,7 @@ export function PlayerBar() {
             <CoverTile
               id={currentTrack.albumId}
               label={album?.title ?? currentTrack.title}
+              coverUrl={currentTrack.coverUrl ?? album?.coverUrl}
               size={52}
             />
             <div className="lib-row-text" style={{ flex: 1 }}>
@@ -52,13 +54,15 @@ export function PlayerBar() {
                 {currentTrack.title}
               </span>
               <span className="lib-row-sub">
-                {artist?.name ?? 'Unknown Artist'}
+                {playbackError
+                  ? playbackError
+                  : artist?.name ?? 'Unknown Artist'}
               </span>
             </div>
             <button
               className="icon-btn"
               title="Like"
-              onClick={() => toggleLike(currentTrack.id)}
+              onClick={() => void toggleLike(currentTrack.id)}
             >
               <Heart
                 size={18}
@@ -74,15 +78,8 @@ export function PlayerBar() {
 
       <div className="player-center">
         <div className="player-controls">
-          <button
-            className="icon-btn"
-            onClick={toggleShuffle}
-            title="Shuffle"
-          >
-            <Shuffle
-              size={17}
-              color={shuffle ? '#38BDF8' : '#B3B3B3'}
-            />
+          <button className="icon-btn" onClick={toggleShuffle} title="Shuffle">
+            <Shuffle size={17} color={shuffle ? '#38BDF8' : '#B3B3B3'} />
           </button>
           <button className="icon-btn" onClick={prev} title="Previous">
             <SkipBack size={19} fill="#B3B3B3" color="#B3B3B3" />
@@ -95,17 +92,18 @@ export function PlayerBar() {
             {isPlaying ? (
               <Pause size={18} fill="#0b0e14" color="#0b0e14" />
             ) : (
-              <Play size={18} fill="#0b0e14" color="#0b0e14" style={{ marginLeft: 2 }} />
+              <Play
+                size={18}
+                fill="#0b0e14"
+                color="#0b0e14"
+                style={{ marginLeft: 2 }}
+              />
             )}
           </button>
           <button className="icon-btn" onClick={next} title="Next">
             <SkipForward size={19} fill="#B3B3B3" color="#B3B3B3" />
           </button>
-          <button
-            className="icon-btn"
-            onClick={cycleRepeat}
-            title="Repeat"
-          >
+          <button className="icon-btn" onClick={cycleRepeat} title="Repeat">
             {repeat === 'one' ? (
               <Repeat1 size={17} color="#A78BFA" />
             ) : (
@@ -125,11 +123,11 @@ export function PlayerBar() {
             className="range-input"
             type="range"
             min={0}
-            max={Math.max(1000, duration)}
-            value={Math.min(progressMs, duration)}
+            max={Math.max(1000, durationMs)}
+            value={Math.min(progressMs, Math.max(1000, durationMs))}
             onChange={(e) => seek(Number(e.target.value))}
           />
-          <span style={{ minWidth: 32 }}>{formatDuration(duration)}</span>
+          <span style={{ minWidth: 32 }}>{formatDuration(durationMs)}</span>
         </div>
       </div>
 

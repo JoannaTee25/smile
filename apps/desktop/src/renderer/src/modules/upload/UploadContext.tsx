@@ -1,10 +1,23 @@
-import React, { createContext, useContext, useState } from 'react';
-import { type UploadQueueItem, mockInitialUploadQueue } from '@smile/shared';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from 'react';
+import type { UploadQueueItem } from '@smile/shared';
+import { useMusic } from '../music/MusicContext';
 
 interface UploadContextValue {
   uploadQueue: UploadQueueItem[];
-  addUploadFiles: (files: File[]) => void;
+  importing: boolean;
+  browseFiles: () => Promise<void>;
+  browseFolder: () => Promise<void>;
+  importPaths: (filePaths: string[]) => Promise<void>;
+  importDroppedFiles: (files: File[]) => Promise<void>;
   updateUploadItem: (id: string, patch: Partial<UploadQueueItem>) => void;
+  commitStagedItem: (id: string, coverImagePath?: string) => Promise<void>;
+  saveUploadedEdits: (id: string, coverImagePath?: string) => Promise<void>;
   removeUploadItem: (id: string) => void;
   clearCompletedUploads: () => void;
 }
@@ -12,79 +25,150 @@ interface UploadContextValue {
 const UploadContext = createContext<UploadContextValue | null>(null);
 
 export function UploadProvider({ children }: { children: React.ReactNode }) {
-  const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>(
-    mockInitialUploadQueue
+  const { applySnapshot, updateTracksMetadata } = useMusic();
+  const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
+  const [importing, setImporting] = useState(false);
+
+  useEffect(() => {
+    if (!window.smile) return;
+    const unsubscribe = window.smile.onUploadProgress((item) => {
+      setUploadQueue((prev) => {
+        const idx = prev.findIndex((x) => x.id === item.id);
+        if (idx >= 0) {
+          const copy = [...prev];
+          copy[idx] = item;
+          return copy;
+        }
+        return [item, ...prev];
+      });
+    });
+    return unsubscribe;
+  }, []);
+
+  const importPaths = useCallback(
+    async (filePaths: string[]) => {
+      if (!window.smile || filePaths.length === 0) return;
+      setImporting(true);
+      try {
+        const res = await window.smile.importFiles(filePaths);
+        applySnapshot(res.snapshot);
+      } finally {
+        setImporting(false);
+      }
+    },
+    [applySnapshot]
   );
 
-  const addUploadFiles = (files: File[]) => {
-    const newItems: UploadQueueItem[] = files.map((file, idx) => {
-      const isMp3 = file.name.toLowerCase().endsWith('.mp3');
-      const baseName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
-      return {
-        id: `up-${Date.now()}-${idx}`,
-        fileName: file.name,
-        fileSizeBytes: file.size || 4200000,
-        status: isMp3 ? 'uploading' : 'invalid',
-        progress: isMp3 ? 12 : 0,
-        error: isMp3 ? undefined : 'Not an MP3',
-        title: baseName,
-        artist: isMp3 ? 'Mina Harbor' : '',
-        album: isMp3 ? 'Imported Singles' : '',
-        albumArtist: isMp3 ? 'Mina Harbor' : '',
-        trackNo: '1',
-        discNo: '1',
-        year: String(new Date().getFullYear()),
-        genre: 'Indie Pop',
-      };
-    });
+  const browseFiles = useCallback(async () => {
+    if (!window.smile) return;
+    const paths = await window.smile.pickMp3Files();
+    if (paths.length > 0) {
+      await importPaths(paths);
+    }
+  }, [importPaths]);
 
-    setUploadQueue((prev) => [...newItems, ...prev]);
+  const browseFolder = useCallback(async () => {
+    if (!window.smile) return;
+    const paths = await window.smile.pickMp3Folder();
+    if (paths.length > 0) {
+      await importPaths(paths);
+    }
+  }, [importPaths]);
 
-    newItems
-      .filter((item) => item.status === 'uploading')
-      .forEach((item, index) => {
-        const timer = window.setInterval(() => {
-          setUploadQueue((curr) =>
-            curr.map((row) => {
-              if (row.id !== item.id) return row;
-              if (row.status !== 'uploading') {
-                window.clearInterval(timer);
-                return row;
-              }
-              const nextProgress = Math.min(100, row.progress + 18 + index * 3);
-              if (nextProgress >= 100) {
-                window.clearInterval(timer);
-                return { ...row, progress: 100, status: 'uploaded' };
-              }
-              return { ...row, progress: nextProgress };
-            })
-          );
-        }, 420);
+  const importDroppedFiles = useCallback(
+    async (files: File[]) => {
+      if (!window.smile || files.length === 0) return;
+      const paths = files
+        .map((file) => window.smile!.getPathForFile(file))
+        .filter((p) => p && p.length > 0);
+      if (paths.length > 0) {
+        await importPaths(paths);
+      }
+    },
+    [importPaths]
+  );
+
+  const updateUploadItem = useCallback(
+    (id: string, patch: Partial<UploadQueueItem>) => {
+      setUploadQueue((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
+      );
+    },
+    []
+  );
+
+  const commitStagedItem = useCallback(
+    async (id: string, coverImagePath?: string) => {
+      if (!window.smile) return;
+      const target = uploadQueue.find((i) => i.id === id);
+      if (!target || !target.sourcePath || !target.artist.trim()) return;
+
+      const res = await window.smile.commitStagedUpload({
+        sourcePath: target.sourcePath,
+        title: target.title,
+        artist: target.artist,
+        album: target.album,
+        albumArtist: target.albumArtist,
+        trackNo: Number.parseInt(target.trackNo, 10) || 1,
+        discNo: Number.parseInt(target.discNo, 10) || 1,
+        year: Number.parseInt(target.year, 10) || new Date().getFullYear(),
+        genre: target.genre || 'Unknown',
+        coverImagePath,
+        existingCoverFileName: target.coverFileName ?? null,
       });
-  };
 
-  const updateUploadItem = (id: string, patch: Partial<UploadQueueItem>) => {
-    setUploadQueue((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
-    );
-  };
+      setUploadQueue((prev) =>
+        prev.map((row) => (row.id === id ? { ...res.item, id } : row))
+      );
+      applySnapshot(res.snapshot);
+    },
+    [uploadQueue, applySnapshot]
+  );
 
-  const removeUploadItem = (id: string) => {
+  const saveUploadedEdits = useCallback(
+    async (id: string, coverImagePath?: string) => {
+      const target = uploadQueue.find((i) => i.id === id);
+      if (!target || !target.trackId) return;
+
+      await updateTracksMetadata([target.trackId], {
+        title: target.title,
+        artist: target.artist,
+        album: target.album,
+        albumArtist: target.albumArtist,
+        trackNo: Number.parseInt(target.trackNo, 10) || undefined,
+        discNo: Number.parseInt(target.discNo, 10) || undefined,
+        year: Number.parseInt(target.year, 10) || undefined,
+        genre: target.genre,
+        ...(coverImagePath ? { coverImagePath } : {}),
+      });
+    },
+    [uploadQueue, updateTracksMetadata]
+  );
+
+  const removeUploadItem = useCallback((id: string) => {
     setUploadQueue((prev) => prev.filter((item) => item.id !== id));
-  };
+  }, []);
 
-  const clearCompletedUploads = () => {
+  const clearCompletedUploads = useCallback(() => {
     setUploadQueue((prev) =>
-      prev.filter((item) => item.status !== 'uploaded' && item.status !== 'duplicate')
+      prev.filter(
+        (item) => item.status !== 'uploaded' && item.status !== 'duplicate'
+      )
     );
-  };
+  }, []);
 
   return (
     <UploadContext.Provider
       value={{
         uploadQueue,
-        addUploadFiles,
+        importing,
+        browseFiles,
+        browseFolder,
+        importPaths,
+        importDroppedFiles,
         updateUploadItem,
+        commitStagedItem,
+        saveUploadedEdits,
         removeUploadItem,
         clearCompletedUploads,
       }}

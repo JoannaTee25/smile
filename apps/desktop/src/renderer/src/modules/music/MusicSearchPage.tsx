@@ -1,5 +1,7 @@
+import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { mockBrowseCategories } from '@smile/shared';
+import { UploadCloud } from 'lucide-react';
+import { coverColors } from '@smile/shared';
 import { useMusic } from './MusicContext';
 import { usePlaylists } from '../playlist/PlaylistContext';
 import { CoverTile } from './CoverTile';
@@ -16,26 +18,79 @@ export function MusicSearchPage({ query, onQueryChange }: MusicSearchPageProps) 
   const navigate = useNavigate();
   const q = query.trim().toLowerCase();
 
+  const browseTiles = useMemo(() => {
+    const genres = Array.from(
+      new Set(
+        tracks
+          .map((t) => t.genre.trim())
+          .filter((g) => g && g.toLowerCase() !== 'unknown')
+      )
+    ).sort();
+    const years = Array.from(
+      new Set(tracks.map((t) => t.year).filter((y) => y > 0))
+    )
+      .sort((a, b) => b - a)
+      .slice(0, 6);
+
+    return [
+      ...genres.map((g) => ({
+        id: `genre-${g}`,
+        label: g,
+        value: g,
+        colors: coverColors(g),
+      })),
+      ...years.map((y) => ({
+        id: `year-${y}`,
+        label: `${y} Releases`,
+        value: String(y),
+        colors: coverColors(`yr-${y}`),
+      })),
+    ];
+  }, [tracks]);
+
   if (!q) {
+    if (tracks.length === 0) {
+      return (
+        <div className="page-pad">
+          <h1 className="page-title">Browse library</h1>
+          <p style={{ color: '#B3B3B3', marginTop: 12 }}>
+            Import some MP3 files to automatically generate genre and release-year browse tiles.
+          </p>
+          <button
+            className="btn-gradient"
+            style={{ marginTop: 16 }}
+            onClick={() => navigate('/upload')}
+          >
+            <UploadCloud size={15} />
+            <span>Upload MP3s</span>
+          </button>
+        </div>
+      );
+    }
+
     return (
       <div className="page-pad">
         <h1 className="page-title">Browse library</h1>
-        <div className="browse-grid">
-          {mockBrowseCategories.map((cat) => (
-            <button
-              key={cat.id}
-              className="browse-tile"
-              style={{
-                background: `linear-gradient(135deg, ${cat.colors[0]}, ${cat.colors[1]})`,
-              }}
-              onClick={() =>
-                onQueryChange(cat.kind === 'downloaded' ? '2025' : cat.value)
-              }
-            >
-              {cat.label}
-            </button>
-          ))}
-        </div>
+        {browseTiles.length === 0 ? (
+          <p style={{ color: '#B3B3B3', marginTop: 12 }}>
+            Type in the search bar above to filter songs, artists, albums, or playlists.
+          </p>
+        ) : (
+          <div className="browse-grid">
+            {browseTiles.map((cat) => (
+              <button
+                key={cat.id}
+                className="browse-tile"
+                style={{
+                  background: `linear-gradient(135deg, ${cat.colors[0]}, ${cat.colors[1]})`,
+                }}
+                onClick={() => onQueryChange(cat.value)}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
@@ -80,9 +135,16 @@ export function MusicSearchPage({ query, onQueryChange }: MusicSearchPageProps) 
                 className="media-card"
                 onClick={() => navigate(`/album/${alb.id}`)}
               >
-                <CoverTile id={alb.id} label={alb.title} size="100%" />
+                <CoverTile
+                  id={alb.id}
+                  label={alb.title}
+                  coverUrl={alb.coverUrl}
+                  size="100%"
+                />
                 <span className="media-card-title">{alb.title}</span>
-                <span className="media-card-sub">{alb.year}</span>
+                <span className="media-card-sub">
+                  {alb.year > 0 ? alb.year : alb.genre}
+                </span>
               </button>
             ))}
           </div>
@@ -101,7 +163,13 @@ export function MusicSearchPage({ query, onQueryChange }: MusicSearchPageProps) 
                 className="media-card"
                 onClick={() => navigate(`/artist/${art.id}`)}
               >
-                <CoverTile id={art.id} label={art.name} size="100%" round />
+                <CoverTile
+                  id={art.id}
+                  label={art.name}
+                  coverUrl={art.imageUrl}
+                  size="100%"
+                  round
+                />
                 <span className="media-card-title">{art.name}</span>
                 <span className="media-card-sub">Artist</span>
               </button>
@@ -115,6 +183,7 @@ export function MusicSearchPage({ query, onQueryChange }: MusicSearchPageProps) 
                 <CoverTile
                   id={pl.id}
                   label={pl.name}
+                  coverUrl={pl.coverUrl}
                   size="100%"
                   isLiked={pl.id === 'pl-liked'}
                 />

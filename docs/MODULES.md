@@ -20,14 +20,27 @@ The codebase is organized into **7 domain modules** shared across `packages/shar
 
 ---
 
+## Desktop Main-Process Modules (`apps/desktop/src/main/modules/`)
+
+The Electron **Main process** mirrors the same domain modules and runs privileged local operations (kept free of GUI code so they can be tested directly with Node):
+
+| Module | File | Responsibility |
+|---|---|---|
+| **User & Settings** | `user/settings.store.ts` | Persists `settings.json` (`musicFolder`, `syncPort`, `startWithWindows`) and creates `<musicFolder>/tracks` and `<musicFolder>/covers`. |
+| **Music Catalog** | `music/library.db.ts` | Built-in `node:sqlite` (`DatabaseSync`) database storing `artists`, `albums`, `tracks` (with SHA-256 partial unique index and `deleted_at` tombstones), `playlists`, `playlist_tracks`, `likes`, `play_history`, and `paired_devices`. |
+| **MP3 Upload & Metadata** | `upload/mp3.importer.ts` | Streams SHA-256 hashes, parses ID3 tags & embedded covers via `music-metadata` v13, stages `missing-meta` files, and copies verified `.mp3` files into `tracks/`. |
+| **Audio Player** | `player/byte-range.ts`, `player/media.protocol.ts` | Registers the `smile-media://` protocol serving covers and byte-range (`206 Partial Content`) MP3 audio streams for instant seeking. |
+
+---
+
 ## Provider Nesting Order
 
 Both apps wrap their UI inside `modules/shell/AppProviders.tsx`:
 
-- **Desktop:** `UserProvider` → `MusicProvider` → `PlaylistProvider` → `SyncProvider` → `UploadProvider` → `PlayerProvider`
+- **Desktop:** `MusicProvider` → `UserProvider` → `PlaylistProvider` → `SyncProvider` → `UploadProvider` → `PlayerProvider`
 - **Mobile:** `UserProvider` → `MusicProvider` → `PlaylistProvider` → `SyncProvider` → `PlayerProvider`
 
-Because `PlaylistProvider` sits inside `MusicProvider`, the system **`Liked Songs`** (`pl-liked`) playlist is computed directly from `tracks.filter((t) => t.liked)` — no duplicate state to drift out of sync.
+On **desktop**, `MusicProvider` holds the real SQLite `LibrarySnapshot` so `UserProvider`, `PlaylistProvider`, `UploadProvider`, and `PlayerProvider` all stay in sync via `applySnapshot()`. On **mobile** (still mock until Phase 4), `PlaylistProvider` derives `Liked Songs` directly from `tracks.filter((t) => t.liked)`.
 
 ---
 

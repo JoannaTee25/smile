@@ -1,5 +1,5 @@
-import { useParams } from 'react-router-dom';
-import { Heart, Play, Shuffle } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { Heart, Play, Shuffle, Trash2 } from 'lucide-react';
 import { coverColors, hexToRgba } from '@smile/shared';
 import { useMusic } from '../music/MusicContext';
 import { usePlaylists } from './PlaylistContext';
@@ -9,8 +9,9 @@ import { TrackTable } from '../music/TrackTable';
 
 export function PlaylistDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const { getTrack } = useMusic();
-  const { playlists } = usePlaylists();
+  const { playlists, deletePlaylist } = usePlaylists();
   const { playTrack, toggleShuffle, shuffle } = usePlayer();
 
   const playlist = playlists.find((p) => p.id === id);
@@ -36,6 +37,7 @@ export function PlaylistDetailPage() {
         <CoverTile
           id={playlist.id}
           label={playlist.name}
+          coverUrl={playlist.coverUrl}
           size={190}
           isLiked={isLikedCover}
           fontSize={64}
@@ -44,7 +46,8 @@ export function PlaylistDetailPage() {
           <span className="detail-kind">Playlist</span>
           <h1 className="detail-title">{playlist.name}</h1>
           <p className="detail-sub">
-            {playlist.description} · {list.length} songs
+            {playlist.description} · {list.length} song
+            {list.length === 1 ? '' : 's'}
           </p>
         </div>
       </div>
@@ -62,20 +65,49 @@ export function PlaylistDetailPage() {
             }
           }}
         >
-          <Play size={24} fill="#0b0e14" color="#0b0e14" style={{ marginLeft: 3 }} />
+          <Play
+            size={24}
+            fill="#0b0e14"
+            color="#0b0e14"
+            style={{ marginLeft: 3 }}
+          />
         </button>
         <button className="icon-btn" onClick={toggleShuffle} title="Shuffle">
           <Shuffle size={22} color={shuffle ? '#38BDF8' : '#B3B3B3'} />
         </button>
-        {!isLikedCover && (
+        {!isLikedCover ? (
+          <button
+            className="btn-danger"
+            onClick={async () => {
+              await deletePlaylist(playlist.id);
+              navigate('/');
+            }}
+          >
+            <Trash2 size={14} />
+            <span>Delete playlist</span>
+          </button>
+        ) : (
           <button className="icon-btn" title="Favorite">
-            <Heart size={22} />
+            <Heart size={22} color="#38BDF8" fill="#38BDF8" />
           </button>
         )}
       </div>
 
       <div style={{ padding: '0 28px 40px' }}>
-        <TrackTable tracks={list} sourceLabel={playlist.name} showAlbum />
+        {list.length === 0 ? (
+          <p style={{ color: '#B3B3B3', marginTop: 12 }}>
+            {isLikedCover
+              ? 'Songs you tap the heart on will appear here.'
+              : 'This playlist is empty. Click the playlist icon on any song to add it here.'}
+          </p>
+        ) : (
+          <TrackTable
+            tracks={list}
+            sourceLabel={playlist.name}
+            showAlbum
+            removablePlaylistId={isLikedCover ? undefined : playlist.id}
+          />
+        )}
       </div>
     </div>
   );

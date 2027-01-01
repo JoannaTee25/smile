@@ -45,7 +45,7 @@ Windows Laptop (Electron App)                     iPhone (Expo / React Native)
 
 ## 3. Data Model
 
-Stored in **SQLite** (`better-sqlite3` on laptop, `expo-sqlite` on phone):
+Stored in **SQLite** (Node built-in `node:sqlite` on laptop — no C++ compiler needed — and `expo-sqlite` on phone):
 
 - `artists` — `id`, `name`, `image_path`, `updated_at`, `deleted_at`
 - `albums` — `id`, `title`, `artist_id`, `cover_path`, `year`, `genre`, `updated_at`, `deleted_at`
@@ -62,7 +62,7 @@ Stored in **SQLite** (`better-sqlite3` on laptop, `expo-sqlite` on phone):
 
 - [x] **Phase 0 — Setup:** Node.js LTS, Git repo, npm workspaces monorepo (`apps/mobile`, `apps/desktop`, `packages/shared`).
 - [x] **Phase 1 — Design system & UI prototypes:** Shared theme/types/helpers/mock data, full clickable iOS and desktop UIs with mock playback and mock upload queue. **Pause for user UI approval.**
-- [ ] **Phase 2 — Desktop library & real MP3 import:** `better-sqlite3` database, `music-metadata` ID3 parsing and embedded cover extraction, SHA-256 duplicate detection, real file storage folder, real desktop HTML5 audio playback, metadata editor persistence, delete & bulk actions.
+- [x] **Phase 2 — Desktop library & real MP3 import:** Built-in `node:sqlite` database, `music-metadata` ID3 parsing and embedded cover extraction, SHA-256 duplicate detection, real local file storage folder, real desktop HTML5 `<audio>` playback with HTTP `206` byte-range streaming (`smile-media://`), single & bulk metadata editor persistence, cover replacement, playlist/like persistence, and soft-delete tombstones.
 - [ ] **Phase 3 — Sync service & pairing:** Embedded HTTP sync server inside Electron main process, mDNS advertisement, QR code pairing with token verification, delta sync endpoints, MP3 streaming/download endpoints, likes/playlists bidirectional sync.
 - [ ] **Phase 4 — iPhone real playback & dev build:** Integrate `react-native-track-player` (background audio, lock screen, Control Center, AirPods), `expo-file-system`, `expo-sqlite`, camera QR scanner, GitHub Actions workflow to build unsigned `.ipa`, install via Sideloadly.
 - [ ] **Phase 5 — Offline & sync hardening:** Reliable resumable downloads, soft-delete local file cleanup, airplane mode browsing, conflict handling, retry queue, Windows firewall guidance.
