@@ -6,7 +6,15 @@ import type {
   Album,
   Artist,
   LibrarySnapshot,
+  PairedDeviceInfo,
   Playlist,
+  SyncAlbumRecord,
+  SyncArtistRecord,
+  SyncChangesResponse,
+  SyncLikeRecord,
+  SyncPlaylistRecord,
+  SyncPushPayload,
+  SyncTrackRecord,
   Track,
   TrackMetadataPatch,
 } from '@smile/shared';
@@ -670,6 +678,391 @@ export class LibraryDatabase {
         'INSERT INTO play_history (id, track_id, played_at) VALUES (?, ?, ?)'
       )
       .run(`play-${crypto.randomUUID()}`, trackId, now);
+  }
+
+  // --- Phase 3: Paired devices & bidirectional delta sync ---
+
+  registerPairedDevice(name: string, tokenHash: string): PairedDeviceInfo {
+    const now = new Date().toISOString();
+    const id = `dev-${crypto.randomUUID()}`;
+    const cleanName = name.trim() || 'iPhone';
+
+    this.db
+      .prepare(
+        `INSERT INTO paired_devices (id, name, token_hash, last_synced_at)
+         VALUES (?, ?, ?, ?)`
+      )
+      .run(id, cleanName, tokenHash, now);
+
+    return { id, name: cleanName, lastSyncedAt: now };
+  }
+
+  authenticateDeviceTokenHash(
+    tokenHash: string,
+    touchSyncTime = false
+  ): PairedDeviceInfo | null {
+    const rows = this.db
+      .prepare(
+        'SELECT id, name, token_hash, last_synced_at FROM paired_devices'
+      )
+      .all() as DbRow[];
+
+    const incomingBuf = Buffer.from(tokenHash, 'utf8');
+    for (const row of rows) {
+      const storedHash = String(row.token_hash ?? '');
+      const storedBuf = Buffer.from(storedHash, 'utf8');
+      if (
+        storedBuf.length === incomingBuf.length &&
+        crypto.timingSafeEqual(storedBuf, incomingBuf)
+      ) {
+        const id = String(row.id);
+        let lastSyncedAt = row.last_synced_at ? String(row.last_synced_at) : null;
+        if (touchSyncTime) {
+          lastSyncedAt = new Date().toISOString();
+          this.db
+            .prepare('UPDATE paired_devices SET last_synced_at = ? WHERE id = ?')
+            .run(lastSyncedAt, id);
+        }
+        return {
+          id,
+          name: String(row.name),
+          lastSyncedAt,
+        };
+      }
+    }
+    return null;
+  }
+
+  listPairedDevices(): PairedDeviceInfo[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, name, last_synced_at
+         FROM paired_devices
+         ORDER BY last_synced_at DESC`
+      )
+      .all() as DbRow[];
+
+    return rows.map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      lastSyncedAt: row.last_synced_at ? String(row.last_synced_at) : null,
+    }));
+  }
+
+  revokePairedDevice(deviceId: string): void {
+    this.db.prepare('DELETE FROM paired_devices WHERE id = ?').run(deviceId);
+  }
+
+  getDeltaChanges(since?: string | null): SyncChangesResponse {
+    const serverTime = new Date().toISOString();
+    const cleanSince = since && since.trim() ? since.trim() : null;
+    const isFullSnapshot = !cleanSince;
+
+    const artistRows = (
+      isFullSnapshot
+        ? this.db
+            .prepare(
+              'SELECT id, name, image_path, updated_at, deleted_at FROM artists WHERE deleted_at IS NULL'
+            )
+            .all()
+        : this.db
+            .prepare(
+              'SELECT id, name, image_path, updated_at, deleted_at FROM artists WHERE updated_at > ?'
+            )
+            .all(cleanSince)
+    ) as DbRow[];
+
+    const artists: SyncArtistRecord[] = artistRows.map((r) => ({
+      id: String(r.id),
+      name: String(r.name),
+      imageFileName: r.image_path ? String(r.image_path) : null,
+      updatedAt: String(r.updated_at),
+      deletedAt: r.deleted_at ? String(r.deleted_at) : null,
+    }));
+
+    const albumRows = (
+      isFullSnapshot
+        ? this.db
+            .prepare(
+              'SELECT id, title, artist_id, cover_path, year, genre, updated_at, deleted_at FROM albums WHERE deleted_at IS NULL AND manual = 1'
+            )
+            .all()
+        : this.db
+            .prepare(
+              'SELECT id, title, artist_id, cover_path, year, genre, updated_at, deleted_at FROM albums WHERE manual = 1 AND updated_at > ?'
+            )
+            .all(cleanSince)
+    ) as DbRow[];
+
+    const albums: SyncAlbumRecord[] = albumRows.map((r) => ({
+      id: String(r.id),
+      title: String(r.title),
+      artistId: String(r.artist_id),
+      coverFileName: r.cover_path ? String(r.cover_path) : null,
+      year: Number(r.year) || 0,
+      genre: String(r.genre ?? ''),
+      updatedAt: String(r.updated_at),
+      deletedAt: r.deleted_at ? String(r.deleted_at) : null,
+    }));
+
+    const trackRows = (
+      isFullSnapshot
+        ? this.db
+            .prepare(
+              `SELECT t.*, alb.cover_path AS album_cover_path
+               FROM tracks t
+               LEFT JOIN albums alb ON alb.id = t.album_id AND alb.deleted_at IS NULL
+               WHERE t.deleted_at IS NULL`
+            )
+            .all()
+        : this.db
+            .prepare(
+              `SELECT t.*, alb.cover_path AS album_cover_path
+               FROM tracks t
+               LEFT JOIN albums alb ON alb.id = t.album_id AND alb.deleted_at IS NULL
+               WHERE t.updated_at > ?`
+            )
+            .all(cleanSince)
+    ) as DbRow[];
+
+    const tracks: SyncTrackRecord[] = trackRows.map((r) => ({
+      id: String(r.id),
+      title: String(r.title),
+      artistId: String(r.artist_id),
+      albumId: String(r.album_id ?? ''),
+      trackNo: Number(r.track_no) || 1,
+      discNo: Number(r.disc_no) || 1,
+      durationMs: Number(r.duration_ms) || 0,
+      genre: String(r.genre ?? 'Unknown'),
+      year: Number(r.year) || 0,
+      fileSizeBytes: Number(r.file_size) || 0,
+      sha256: String(r.sha256 ?? ''),
+      coverFileName:
+        (r.cover_path ? String(r.cover_path) : null) ??
+        (r.album_cover_path ? String(r.album_cover_path) : null),
+      addedAt: String(r.added_at),
+      updatedAt: String(r.updated_at),
+      deletedAt: r.deleted_at ? String(r.deleted_at) : null,
+    }));
+
+    const likeRows = (
+      isFullSnapshot
+        ? this.db
+            .prepare(
+              `SELECT l.track_id, l.liked, l.updated_at
+               FROM likes l
+               JOIN tracks t ON t.id = l.track_id
+               WHERE l.liked = 1 AND t.deleted_at IS NULL`
+            )
+            .all()
+        : this.db
+            .prepare(
+              'SELECT track_id, liked, updated_at FROM likes WHERE updated_at > ?'
+            )
+            .all(cleanSince)
+    ) as DbRow[];
+
+    const likes: SyncLikeRecord[] = likeRows.map((r) => ({
+      trackId: String(r.track_id),
+      liked: Number(r.liked) === 1,
+      updatedAt: String(r.updated_at),
+    }));
+
+    const playlistRows = (
+      isFullSnapshot
+        ? this.db
+            .prepare(
+              'SELECT id, name, description, cover_path, is_system, updated_at, deleted_at FROM playlists WHERE deleted_at IS NULL'
+            )
+            .all()
+        : this.db
+            .prepare(
+              'SELECT id, name, description, cover_path, is_system, updated_at, deleted_at FROM playlists WHERE updated_at > ?'
+            )
+            .all(cleanSince)
+    ) as DbRow[];
+
+    const activeLikedIds = (
+      this.db
+        .prepare(
+          `SELECT l.track_id
+           FROM likes l
+           JOIN tracks t ON t.id = l.track_id
+           WHERE l.liked = 1 AND t.deleted_at IS NULL
+           ORDER BY l.updated_at DESC`
+        )
+        .all() as DbRow[]
+    ).map((r) => String(r.track_id));
+
+    const playlistTrackStmt = this.db.prepare(
+      `SELECT pt.track_id
+       FROM playlist_tracks pt
+       JOIN tracks t ON t.id = pt.track_id
+       WHERE pt.playlist_id = ? AND t.deleted_at IS NULL
+       ORDER BY pt.position ASC`
+    );
+
+    const playlists: SyncPlaylistRecord[] = playlistRows.map((r) => {
+      const id = String(r.id);
+      const deletedAt = r.deleted_at ? String(r.deleted_at) : null;
+      const trackIds =
+        id === 'pl-liked'
+          ? activeLikedIds
+          : deletedAt === null
+          ? (playlistTrackStmt.all(id) as DbRow[]).map((tr) => String(tr.track_id))
+          : [];
+
+      return {
+        id,
+        name: String(r.name),
+        description: String(r.description ?? ''),
+        coverFileName: r.cover_path ? String(r.cover_path) : null,
+        isSystem: Number(r.is_system) === 1,
+        trackIds,
+        updatedAt: String(r.updated_at),
+        deletedAt,
+      };
+    });
+
+    return {
+      since: cleanSince,
+      serverTime,
+      isFullSnapshot,
+      artists,
+      albums,
+      tracks,
+      playlists,
+      likes,
+    };
+  }
+
+  applyClientSyncPush(payload: SyncPushPayload): {
+    appliedLikes: number;
+    appliedPlaylists: number;
+    mutated: boolean;
+    serverTime: string;
+  } {
+    let appliedLikes = 0;
+    let appliedPlaylists = 0;
+    let likedChanged = false;
+    const now = new Date().toISOString();
+
+    this.withTransaction(() => {
+      const activeTrackStmt = this.db.prepare(
+        'SELECT 1 FROM tracks WHERE id = ? AND deleted_at IS NULL LIMIT 1'
+      );
+
+      if (Array.isArray(payload.likes)) {
+        const existingLikeStmt = this.db.prepare(
+          'SELECT liked, updated_at FROM likes WHERE track_id = ?'
+        );
+        const upsertLikeStmt = this.db.prepare(
+          `INSERT INTO likes (track_id, liked, updated_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(track_id) DO UPDATE SET liked = excluded.liked, updated_at = excluded.updated_at`
+        );
+
+        for (const incoming of payload.likes) {
+          if (!incoming || !incoming.trackId || !incoming.updatedAt) continue;
+          if (!activeTrackStmt.get(incoming.trackId)) continue;
+
+          const existing = existingLikeStmt.get(incoming.trackId) as DbRow | undefined;
+          if (existing && incoming.updatedAt < String(existing.updated_at)) {
+            continue;
+          }
+
+          upsertLikeStmt.run(
+            incoming.trackId,
+            incoming.liked ? 1 : 0,
+            incoming.updatedAt
+          );
+          appliedLikes++;
+          likedChanged = true;
+        }
+      }
+
+      if (likedChanged) {
+        this.db
+          .prepare('UPDATE playlists SET updated_at = ? WHERE id = ?')
+          .run(now, 'pl-liked');
+      }
+
+      if (Array.isArray(payload.playlists)) {
+        const existingPlStmt = this.db.prepare(
+          'SELECT id, cover_path, is_system, updated_at FROM playlists WHERE id = ?'
+        );
+        const insertPlStmt = this.db.prepare(
+          `INSERT INTO playlists (id, name, description, cover_path, is_system, updated_at, deleted_at)
+           VALUES (?, ?, ?, NULL, 0, ?, NULL)`
+        );
+        const updatePlStmt = this.db.prepare(
+          `UPDATE playlists
+           SET name = ?, description = ?, updated_at = ?, deleted_at = NULL
+           WHERE id = ?`
+        );
+        const softDeletePlStmt = this.db.prepare(
+          'UPDATE playlists SET deleted_at = ?, updated_at = ? WHERE id = ?'
+        );
+        const clearPlTracksStmt = this.db.prepare(
+          'DELETE FROM playlist_tracks WHERE playlist_id = ?'
+        );
+        const insertPlTrackStmt = this.db.prepare(
+          `INSERT INTO playlist_tracks (playlist_id, track_id, position, updated_at)
+           VALUES (?, ?, ?, ?)`
+        );
+
+        for (const incoming of payload.playlists) {
+          if (!incoming || !incoming.id || incoming.id === 'pl-liked') continue;
+          if (!incoming.updatedAt) continue;
+
+          const existing = existingPlStmt.get(incoming.id) as DbRow | undefined;
+          if (existing && Number(existing.is_system) === 1) continue;
+          if (existing && incoming.updatedAt < String(existing.updated_at)) {
+            continue;
+          }
+
+          if (incoming.deletedAt) {
+            if (existing) {
+              softDeletePlStmt.run(
+                incoming.deletedAt,
+                incoming.updatedAt,
+                incoming.id
+              );
+              clearPlTracksStmt.run(incoming.id);
+              appliedPlaylists++;
+            }
+            continue;
+          }
+
+          const cleanName = (incoming.name ?? '').trim() || 'Untitled Playlist';
+          const cleanDesc = (incoming.description ?? '').trim();
+
+          if (existing) {
+            updatePlStmt.run(cleanName, cleanDesc, incoming.updatedAt, incoming.id);
+          } else {
+            insertPlStmt.run(incoming.id, cleanName, cleanDesc, incoming.updatedAt);
+          }
+
+          clearPlTracksStmt.run(incoming.id);
+          const seen = new Set<string>();
+          let pos = 0;
+          for (const tid of Array.isArray(incoming.trackIds) ? incoming.trackIds : []) {
+            if (typeof tid !== 'string' || seen.has(tid)) continue;
+            if (!activeTrackStmt.get(tid)) continue;
+            seen.add(tid);
+            insertPlTrackStmt.run(incoming.id, tid, pos++, incoming.updatedAt);
+          }
+          appliedPlaylists++;
+        }
+      }
+    });
+
+    return {
+      appliedLikes,
+      appliedPlaylists,
+      mutated: appliedLikes > 0 || appliedPlaylists > 0,
+      serverTime: new Date().toISOString(),
+    };
   }
 
   getSnapshot(): LibrarySnapshot {

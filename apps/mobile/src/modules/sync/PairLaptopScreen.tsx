@@ -1,12 +1,49 @@
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { colors } from '@smile/shared';
+import { useSync } from './SyncContext';
 
 export function PairLaptopScreen() {
+  const { pairWithLaptop, pairError, syncStatus } = useSync();
+  const [pairingUrl, setPairingUrl] = useState('');
+  const [host, setHost] = useState('');
+  const [port, setPort] = useState('47800');
+  const [code, setCode] = useState('');
+  const [connecting, setConnecting] = useState(false);
+
+  const handleConnect = async () => {
+    if (connecting) return;
+    setConnecting(true);
+    try {
+      const ok = await pairWithLaptop({
+        pairingUrl: pairingUrl.trim() || undefined,
+        host,
+        port,
+        code,
+        deviceName: 'iPhone',
+      });
+      if (ok) {
+        router.back();
+      }
+    } finally {
+      setConnecting(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <View style={styles.header}>
@@ -17,40 +54,99 @@ export function PairLaptopScreen() {
         <View style={{ width: 26 }} />
       </View>
 
-      <View style={styles.content}>
-        <View style={styles.cameraFrame}>
-          <View style={[styles.corner, styles.tl]} />
-          <View style={[styles.corner, styles.tr]} />
-          <View style={[styles.corner, styles.bl]} />
-          <View style={[styles.corner, styles.br]} />
-          <Ionicons name="qr-code-outline" size={76} color={colors.accentBlue} />
-          <Text style={styles.cameraText}>Camera scanner preview (Phase 4)</Text>
-        </View>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.cameraFrame}>
+            <View style={[styles.corner, styles.tl]} />
+            <View style={[styles.corner, styles.tr]} />
+            <View style={[styles.corner, styles.bl]} />
+            <View style={[styles.corner, styles.br]} />
+            <Ionicons name="qr-code-outline" size={56} color={colors.accentBlue} />
+            <Text style={styles.cameraText}>
+              Camera QR scanner unlocks in Phase 4 dev build
+            </Text>
+          </View>
 
-        <View style={styles.steps}>
-          <Text style={styles.stepTitle}>How to connect</Text>
-          <Text style={styles.step}>
-            1. Open Smile on your Windows laptop and connect both devices to the same Wi-Fi.
-          </Text>
-          <Text style={styles.step}>
-            2. Go to Manage → Pair phone on your laptop to display the QR code.
-          </Text>
-          <Text style={styles.step}>
-            3. Point your iPhone camera at that QR code to sync your library securely.
-          </Text>
-        </View>
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Paste pairing link</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="smile://pair?host=192.168.1.x&port=47800&code=..."
+              placeholderTextColor={colors.textMuted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              value={pairingUrl}
+              onChangeText={setPairingUrl}
+            />
 
-        <Pressable style={styles.doneBtn} onPress={() => router.back()}>
-          <LinearGradient
-            colors={[colors.accentBlue, colors.accentPurple]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={styles.doneInner}
+            <Text style={styles.orText}>— or enter manually —</Text>
+
+            <View style={styles.row}>
+              <View style={{ flex: 2 }}>
+                <Text style={styles.label}>Laptop IP</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="192.168.1.10"
+                  placeholderTextColor={colors.textMuted}
+                  autoCapitalize="none"
+                  keyboardType="decimal-pad"
+                  value={host}
+                  onChangeText={setHost}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.label}>Port</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="47800"
+                  placeholderTextColor={colors.textMuted}
+                  keyboardType="number-pad"
+                  value={port}
+                  onChangeText={setPort}
+                />
+              </View>
+            </View>
+
+            <Text style={styles.label}>One-time Pairing Code</Text>
+            <TextInput
+              style={[styles.input, { letterSpacing: 1.5 }]}
+              placeholder="e.g. A1B2C3D4E5F6"
+              placeholderTextColor={colors.textMuted}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              value={code}
+              onChangeText={setCode}
+            />
+
+            {pairError && <Text style={styles.errorText}>{pairError}</Text>}
+          </View>
+
+          <Pressable
+            style={styles.doneBtn}
+            disabled={connecting || syncStatus.state === 'syncing'}
+            onPress={() => void handleConnect()}
           >
-            <Text style={styles.doneText}>Back to settings</Text>
-          </LinearGradient>
-        </Pressable>
-      </View>
+            <LinearGradient
+              colors={[colors.accentBlue, colors.accentPurple]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.doneInner}
+            >
+              {connecting ? (
+                <ActivityIndicator color="#0B0E14" size="small" />
+              ) : (
+                <Text style={styles.doneText}>Connect &amp; Sync Library</Text>
+              )}
+            </LinearGradient>
+          </Pressable>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -66,42 +162,58 @@ const styles = StyleSheet.create({
   },
   headerTitle: { color: colors.text, fontSize: 18, fontWeight: '800' },
   content: {
-    flex: 1,
-    padding: 20,
-    justifyContent: 'space-between',
+    padding: 18,
+    gap: 16,
+    paddingBottom: 32,
   },
   cameraFrame: {
-    height: 290,
-    borderRadius: 18,
+    height: 170,
+    borderRadius: 16,
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 14,
+    gap: 10,
     position: 'relative',
   },
   cameraText: {
     color: colors.textSecondary,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
   },
   corner: {
     position: 'absolute',
-    width: 34,
-    height: 34,
+    width: 26,
+    height: 26,
     borderColor: colors.accentPurple,
   },
-  tl: { top: 20, left: 20, borderTopWidth: 4, borderLeftWidth: 4, borderTopLeftRadius: 8 },
-  tr: { top: 20, right: 20, borderTopWidth: 4, borderRightWidth: 4, borderTopRightRadius: 8 },
-  bl: { bottom: 20, left: 20, borderBottomWidth: 4, borderLeftWidth: 4, borderBottomLeftRadius: 8 },
-  br: { bottom: 20, right: 20, borderBottomWidth: 4, borderRightWidth: 4, borderBottomRightRadius: 8 },
-  steps: {
+  tl: { top: 16, left: 16, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 6 },
+  tr: { top: 16, right: 16, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: 6 },
+  bl: { bottom: 16, left: 16, borderBottomWidth: 3, borderLeftWidth: 3, borderBottomLeftRadius: 6 },
+  br: { bottom: 16, right: 16, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: 6 },
+  card: {
     backgroundColor: colors.surface,
     borderRadius: 12,
     padding: 16,
     gap: 10,
   },
-  stepTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
-  step: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
+  sectionTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  label: { color: colors.textSecondary, fontSize: 12, fontWeight: '600', marginBottom: 4 },
+  row: { flexDirection: 'row', gap: 10 },
+  input: {
+    backgroundColor: colors.elevated,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: colors.text,
+    fontSize: 14,
+  },
+  orText: {
+    color: colors.textMuted,
+    fontSize: 12,
+    textAlign: 'center',
+    marginVertical: 4,
+  },
+  errorText: { color: colors.danger, fontSize: 13, marginTop: 4 },
   doneBtn: { borderRadius: 999, overflow: 'hidden' },
   doneInner: { paddingVertical: 14, alignItems: 'center' },
   doneText: { color: '#0B0E14', fontSize: 15, fontWeight: '800' },

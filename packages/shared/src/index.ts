@@ -23,4 +23,5 @@ export * from './modules/upload/upload.mock';
 
 // Wi-Fi Sync & Device Pairing module
 export * from './modules/sync/sync.types';
+export * from './modules/sync/sync.helpers';
 export * from './modules/sync/sync.mock';

@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
   CreateAlbumInput,
   DesktopSettings,
+  DesktopSyncInfo,
+  LibrarySnapshot,
   StagedUploadCommit,
   TrackMetadataPatch,
   UploadQueueItem,
@@ -9,7 +11,7 @@ import type {
 
 const smileApi = {
   platform: process.platform,
-  appVersion: '0.2.0',
+  appVersion: '0.3.0',
 
   getPathForFile: (file: File): string => webUtils.getPathForFile(file),
 
@@ -17,6 +19,12 @@ const smileApi = {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   updateSettings: (patch: Partial<DesktopSettings>) =>
     ipcRenderer.invoke('settings:update', patch),
+
+  getSyncInfo: () => ipcRenderer.invoke('sync:getInfo'),
+  refreshPairingCode: () => ipcRenderer.invoke('sync:refreshPairingCode'),
+  selectSyncHost: (host: string) => ipcRenderer.invoke('sync:selectHost', host),
+  revokePairedDevice: (deviceId: string) =>
+    ipcRenderer.invoke('sync:revokeDevice', deviceId),
 
   pickMusicFolder: () => ipcRenderer.invoke('dialog:pickMusicFolder'),
   pickMp3Files: () => ipcRenderer.invoke('dialog:pickMp3Files'),
@@ -65,6 +73,26 @@ const smileApi = {
     ipcRenderer.on('upload:progress', listener);
     return () => {
       ipcRenderer.removeListener('upload:progress', listener);
+    };
+  },
+
+  onSyncInfoChanged: (callback: (info: DesktopSyncInfo) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, info: DesktopSyncInfo) => {
+      callback(info);
+    };
+    ipcRenderer.on('sync:infoChanged', listener);
+    return () => {
+      ipcRenderer.removeListener('sync:infoChanged', listener);
+    };
+  },
+
+  onSnapshotChanged: (callback: (snapshot: LibrarySnapshot) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, snapshot: LibrarySnapshot) => {
+      callback(snapshot);
+    };
+    ipcRenderer.on('library:snapshotChanged', listener);
+    return () => {
+      ipcRenderer.removeListener('library:snapshotChanged', listener);
     };
   },
 };

@@ -47,8 +47,9 @@ export function QueueScreen() {
             <Text style={styles.heading}>Now playing</Text>
             <View style={styles.row}>
               <CoverTile
-                id={currentTrack.albumId}
+                id={currentTrack.albumId || currentTrack.id}
                 label={getAlbum(currentTrack.albumId)?.title ?? currentTrack.title}
+                coverUrl={currentTrack.coverUrl ?? getAlbum(currentTrack.albumId)?.coverUrl}
                 size={46}
               />
               <View style={{ flex: 1 }}>
@@ -72,8 +73,9 @@ export function QueueScreen() {
               return (
                 <View key={`${tid}-${idx}`} style={styles.row}>
                   <CoverTile
-                    id={t.albumId}
+                    id={t.albumId || t.id}
                     label={getAlbum(t.albumId)?.title ?? t.title}
+                    coverUrl={t.coverUrl ?? getAlbum(t.albumId)?.coverUrl}
                     size={42}
                   />
                   <View style={{ flex: 1 }}>
@@ -109,8 +111,9 @@ export function QueueScreen() {
               onPress={() => playTrack(tid, queue, sourceLabel)}
             >
               <CoverTile
-                id={t.albumId}
+                id={t.albumId || t.id}
                 label={getAlbum(t.albumId)?.title ?? t.title}
+                coverUrl={t.coverUrl ?? getAlbum(t.albumId)?.coverUrl}
                 size={42}
               />
               <View style={{ flex: 1 }}>

@@ -49,7 +49,7 @@ export function NowPlayingScreen() {
 
   const artist = getArtist(currentTrack.artistId);
   const album = getAlbum(currentTrack.albumId);
-  const [c1, c2] = coverColors(currentTrack.albumId);
+  const [c1, c2] = coverColors(currentTrack.albumId || currentTrack.id);
   const ratio =
     currentTrack.durationMs > 0
       ? Math.min(1, progressMs / currentTrack.durationMs)
@@ -93,8 +93,9 @@ export function NowPlayingScreen() {
 
       <View style={styles.artWrap}>
         <CoverTile
-          id={currentTrack.albumId}
+          id={currentTrack.albumId || currentTrack.id}
           label={album?.title ?? currentTrack.title}
+          coverUrl={currentTrack.coverUrl ?? album?.coverUrl}
           size={ART_SIZE}
           fontSize={96}
         />

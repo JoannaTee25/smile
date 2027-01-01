@@ -18,12 +18,26 @@ import {
   registerMediaProtocolHandler,
   registerMediaSchemePrivileges,
 } from './modules/player/media.protocol.ts';
+import { SyncServer } from './modules/sync/sync.server.ts';
 
 registerMediaSchemePrivileges();
 
 let settingsStore: SettingsStore;
 let libraryDb: LibraryDatabase;
+let syncServer: SyncServer;
 let mainWindow: BrowserWindow | null = null;
+
+function pushSyncInfo(): void {
+  if (mainWindow && !mainWindow.isDestroyed() && syncServer) {
+    mainWindow.webContents.send('sync:infoChanged', syncServer.getInfo());
+  }
+}
+
+function pushLibrarySnapshot(): void {
+  if (mainWindow && !mainWindow.isDestroyed() && libraryDb) {
+    mainWindow.webContents.send('library:snapshotChanged', libraryDb.getSnapshot());
+  }
+}
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -68,16 +82,48 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('settings:get', () => settingsStore.get());
 
-  ipcMain.handle('settings:update', (_event, patch: Partial<DesktopSettings>) => {
-    const previous = settingsStore.get();
-    const next = settingsStore.update(patch);
+  ipcMain.handle(
+    'settings:update',
+    async (_event, patch: Partial<DesktopSettings>) => {
+      const previous = settingsStore.get();
+      const next = settingsStore.update(patch);
 
-    if (next.musicFolder !== previous.musicFolder) {
-      libraryDb.close();
-      libraryDb = new LibraryDatabase(next.musicFolder);
+      if (next.musicFolder !== previous.musicFolder) {
+        libraryDb.close();
+        libraryDb = new LibraryDatabase(next.musicFolder);
+      }
+
+      if (next.syncPort !== previous.syncPort) {
+        const port = Number.parseInt(next.syncPort, 10) || 47800;
+        try {
+          await syncServer.start(port);
+        } catch (err) {
+          console.error('Failed to restart sync server on port', port, err);
+        }
+      }
+
+      pushSyncInfo();
+      return { settings: next, snapshot: libraryDb.getSnapshot() };
     }
+  );
 
-    return { settings: next, snapshot: libraryDb.getSnapshot() };
+  ipcMain.handle('sync:getInfo', () => syncServer.getInfo());
+
+  ipcMain.handle('sync:refreshPairingCode', () => {
+    syncServer.refreshPairingSession();
+    return syncServer.getInfo();
+  });
+
+  ipcMain.handle('sync:selectHost', (_event, host: string) => {
+    syncServer.setSelectedHost(host);
+    return syncServer.getInfo();
+  });
+
+  ipcMain.handle('sync:revokeDevice', (_event, deviceId: string) => {
+    libraryDb.revokePairedDevice(deviceId);
+    const info = syncServer.getInfo();
+    pushSyncInfo();
+    return info;
   });
 
   ipcMain.handle('dialog:pickMusicFolder', async () => {
@@ -243,10 +289,17 @@ function registerIpcHandlers(): void {
   });
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   settingsStore = new SettingsStore(app.getPath('userData'), app.getPath('music'));
   const initialSettings = settingsStore.get();
   libraryDb = new LibraryDatabase(initialSettings.musicFolder);
+
+  syncServer = new SyncServer({
+    getDb: () => libraryDb,
+    getMusicFolder: () => settingsStore.get().musicFolder,
+    onSyncStateChanged: pushSyncInfo,
+    onLibraryMutated: pushLibrarySnapshot,
+  });
 
   registerMediaProtocolHandler(
     () => libraryDb,
@@ -255,12 +308,20 @@ app.whenReady().then(() => {
   registerIpcHandlers();
   createWindow();
 
+  const syncPort = Number.parseInt(initialSettings.syncPort, 10) || 47800;
+  try {
+    await syncServer.start(syncPort);
+  } catch (err) {
+    console.error('Could not start Smile LAN sync server:', err);
+  }
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
 
 app.on('before-quit', () => {
+  void syncServer?.stop();
   libraryDb?.close();
 });
 

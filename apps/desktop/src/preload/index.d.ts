@@ -2,6 +2,7 @@ import type {
   Album,
   CreateAlbumInput,
   DesktopSettings,
+  DesktopSyncInfo,
   LibrarySnapshot,
   Playlist,
   StagedUploadCommit,
@@ -18,6 +19,10 @@ export interface SmileApi {
   updateSettings: (
     patch: Partial<DesktopSettings>
   ) => Promise<{ settings: DesktopSettings; snapshot: LibrarySnapshot }>;
+  getSyncInfo: () => Promise<DesktopSyncInfo>;
+  refreshPairingCode: () => Promise<DesktopSyncInfo>;
+  selectSyncHost: (host: string) => Promise<DesktopSyncInfo>;
+  revokePairedDevice: (deviceId: string) => Promise<DesktopSyncInfo>;
   pickMusicFolder: () => Promise<string | null>;
   pickMp3Files: () => Promise<string[]>;
   pickMp3Folder: () => Promise<string[]>;
@@ -62,6 +67,8 @@ export interface SmileApi {
   ) => Promise<LibrarySnapshot>;
   recordPlay: (trackId: string) => Promise<void>;
   onUploadProgress: (callback: (item: UploadQueueItem) => void) => () => void;
+  onSyncInfoChanged: (callback: (info: DesktopSyncInfo) => void) => () => void;
+  onSnapshotChanged: (callback: (snapshot: LibrarySnapshot) => void) => () => void;
 }
 
 declare global {

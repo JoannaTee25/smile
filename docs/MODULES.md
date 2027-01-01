@@ -30,6 +30,7 @@ The Electron **Main process** mirrors the same domain modules and runs privilege
 | **Music Catalog** | `music/library.db.ts` | Built-in `node:sqlite` (`DatabaseSync`) database storing `artists`, `albums`, `tracks` (with SHA-256 partial unique index and `deleted_at` tombstones), `playlists`, `playlist_tracks`, `likes`, `play_history`, and `paired_devices`. |
 | **MP3 Upload & Metadata** | `upload/mp3.importer.ts` | Streams SHA-256 hashes, parses ID3 tags & embedded covers via `music-metadata` v13, stages `missing-meta` files, and copies verified `.mp3` files into `tracks/`. |
 | **Audio Player** | `player/byte-range.ts`, `player/media.protocol.ts` | Registers the `smile-media://` protocol serving covers and byte-range (`206 Partial Content`) MP3 audio streams for instant seeking. |
+| **Wi-Fi Sync & Pairing** | `sync/lan.network.ts`, `sync/mdns.advertiser.ts`, `sync/sync.server.ts` | Detects LAN IPv4 adapters, advertises `_smile-sync._tcp` via mDNS (`bonjour-service`), runs the embedded HTTP sync server with one-time QR pairing, token auth, delta sync, bidirectional LWW push (`likes`/`playlists`), and MP3/cover media endpoints. |
 
 ---
 

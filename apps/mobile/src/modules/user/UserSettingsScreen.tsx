@@ -20,7 +20,7 @@ import { useSync } from '../sync/SyncContext';
 export function UserSettingsScreen() {
   const { profile, faceIdEnabled, setFaceIdEnabled } = useUser();
   const { tracks, clearDownloads } = useMusic();
-  const { syncStatus, syncNow } = useSync();
+  const { syncStatus, session, pairError, syncNow, unpair } = useSync();
 
   const downloadedTracks = tracks.filter((t) => t.downloaded);
   const downloadedBytes = downloadedTracks.reduce(
@@ -52,6 +52,10 @@ export function UserSettingsScreen() {
               <Text style={styles.cardSub}>
                 {syncStatus.state === 'syncing'
                   ? 'Syncing library over Wi-Fi...'
+                  : syncStatus.state === 'never-paired'
+                  ? 'Not paired yet — tap "Pair with laptop"'
+                  : syncStatus.state === 'laptop-not-found'
+                  ? pairError ?? 'Laptop not found on this Wi-Fi'
                   : `Synced ${
                       syncStatus.lastSyncedAt
                         ? timeAgo(syncStatus.lastSyncedAt)
@@ -63,7 +67,7 @@ export function UserSettingsScreen() {
 
           <Pressable
             style={styles.syncBtn}
-            onPress={syncNow}
+            onPress={() => (session ? void syncNow() : router.push('/pair'))}
             disabled={syncStatus.state === 'syncing'}
           >
             <LinearGradient
@@ -75,13 +79,23 @@ export function UserSettingsScreen() {
               {syncStatus.state === 'syncing' ? (
                 <ActivityIndicator color="#0B0E14" size="small" />
               ) : (
-                <Ionicons name="sync" size={18} color="#0B0E14" />
+                <Ionicons name={session ? 'sync' : 'qr-code-outline'} size={18} color="#0B0E14" />
               )}
               <Text style={styles.syncBtnText}>
-                {syncStatus.state === 'syncing' ? 'Syncing...' : 'Sync now'}
+                {syncStatus.state === 'syncing'
+                  ? 'Syncing...'
+                  : session
+                  ? 'Sync now'
+                  : 'Pair with laptop'}
               </Text>
             </LinearGradient>
           </Pressable>
+
+          {session && (
+            <Pressable style={styles.clearBtn} onPress={unpair}>
+              <Text style={styles.clearBtnText}>Unpair laptop</Text>
+            </Pressable>
+          )}
         </View>
 
         <View style={styles.card}>

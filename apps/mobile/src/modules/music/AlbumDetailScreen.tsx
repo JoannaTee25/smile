@@ -49,7 +49,7 @@ export function AlbumDetailScreen() {
         </Pressable>
 
         <View style={styles.coverCenter}>
-          <CoverTile id={album.id} label={album.title} size={210} fontSize={70} />
+          <CoverTile id={album.id} label={album.title} coverUrl={album.coverUrl} size={210} fontSize={70} />
         </View>
 
         <Text style={styles.title}>{album.title}</Text>

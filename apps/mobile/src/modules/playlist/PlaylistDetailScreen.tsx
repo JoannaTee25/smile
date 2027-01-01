@@ -55,6 +55,7 @@ export function PlaylistDetailScreen() {
           <CoverTile
             id={playlist.id}
             label={playlist.name}
+            coverUrl={playlist.coverUrl}
             size={210}
             isLiked={isLiked}
             fontSize={70}

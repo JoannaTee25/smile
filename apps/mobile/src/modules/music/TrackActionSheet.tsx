@@ -39,8 +39,9 @@ export function TrackActionSheet() {
           <View style={styles.handle} />
           <View style={styles.header}>
             <CoverTile
-              id={track.albumId}
+              id={track.albumId || track.id}
               label={album?.title ?? track.title}
+              coverUrl={track.coverUrl ?? album?.coverUrl}
               size={48}
             />
             <View style={{ flex: 1 }}>
@@ -121,14 +122,16 @@ export function TrackActionSheet() {
                   dismiss();
                 }}
               />
-              <SheetItem
-                icon="disc-outline"
-                label="Go to album"
-                onPress={() => {
-                  dismiss();
-                  router.push(`/album/${track.albumId}`);
-                }}
-              />
+              {Boolean(track.albumId) && (
+                <SheetItem
+                  icon="disc-outline"
+                  label="Go to album"
+                  onPress={() => {
+                    dismiss();
+                    router.push(`/album/${track.albumId}`);
+                  }}
+                />
+              )}
               <SheetItem
                 icon="person-outline"
                 label="Go to artist"

@@ -80,7 +80,11 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     void refreshSnapshot();
-  }, [refreshSnapshot]);
+    if (!window.smile?.onSnapshotChanged) return;
+    return window.smile.onSnapshotChanged((next) => {
+      applySnapshot(next);
+    });
+  }, [refreshSnapshot, applySnapshot]);
 
   const artistMap = useMemo(
     () => Object.fromEntries(snapshot.artists.map((a) => [a.id, a])),

@@ -34,8 +34,9 @@ export function TrackRow({
     >
       {showCover ? (
         <CoverTile
-          id={track.albumId}
+          id={track.albumId || track.id}
           label={album?.title ?? track.title}
+          coverUrl={track.coverUrl ?? album?.coverUrl}
           size={46}
         />
       ) : (
