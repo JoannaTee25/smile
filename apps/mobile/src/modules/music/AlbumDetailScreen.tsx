@@ -13,7 +13,7 @@ import { TrackRow } from './TrackRow';
 export function AlbumDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
-  const { albums, tracks, getArtist, toggleAlbumDownload } = useMusic();
+  const { albums, tracks, toggleAlbumDownload } = useMusic();
   const { playTrack, shuffle, toggleShuffle } = usePlayer();
 
   const album = albums.find((a) => a.id === id);
@@ -25,7 +25,6 @@ export function AlbumDetailScreen() {
     );
   }
 
-  const artist = getArtist(album.artistId);
   const albumTracks = tracks.filter((t) => t.albumId === album.id);
   const allDownloaded =
     albumTracks.length > 0 && albumTracks.every((t) => t.downloaded);
@@ -54,7 +53,8 @@ export function AlbumDetailScreen() {
 
         <Text style={styles.title}>{album.title}</Text>
         <Text style={styles.meta}>
-          {artist?.name ?? 'Unknown Artist'} · {album.year} · {albumTracks.length} songs
+          {album.year > 0 ? `${album.year} · ` : ''}
+          {albumTracks.length} song{albumTracks.length === 1 ? '' : 's'}
         </Text>
 
         <View style={styles.actions}>

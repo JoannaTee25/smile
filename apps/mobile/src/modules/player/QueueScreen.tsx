@@ -3,14 +3,14 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { colors } from '@smile/shared';
+import { colors, formatDuration } from '@smile/shared';
 import { useMusic } from '../music/MusicContext';
 import { usePlayer } from './PlayerContext';
 import { CoverTile } from '../music/CoverTile';
 
 export function QueueScreen() {
   const insets = useSafeAreaInsets();
-  const { getTrack, getArtist, getAlbum } = useMusic();
+  const { getTrack, getAlbum } = useMusic();
   const {
     currentTrack,
     queue,
@@ -57,7 +57,8 @@ export function QueueScreen() {
                   {currentTrack.title}
                 </Text>
                 <Text style={styles.trackSub}>
-                  {getArtist(currentTrack.artistId)?.name ?? 'Artist'}
+                  {getAlbum(currentTrack.albumId)?.title ??
+                    formatDuration(currentTrack.durationMs)}
                 </Text>
               </View>
             </View>
@@ -81,7 +82,7 @@ export function QueueScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.trackTitle}>{t.title}</Text>
                     <Text style={styles.trackSub}>
-                      {getArtist(t.artistId)?.name ?? 'Artist'}
+                      {getAlbum(t.albumId)?.title ?? formatDuration(t.durationMs)}
                     </Text>
                   </View>
                   <Pressable
@@ -119,7 +120,7 @@ export function QueueScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.trackTitle}>{t.title}</Text>
                 <Text style={styles.trackSub}>
-                  {getArtist(t.artistId)?.name ?? 'Artist'}
+                  {getAlbum(t.albumId)?.title ?? formatDuration(t.durationMs)}
                 </Text>
               </View>
             </Pressable>

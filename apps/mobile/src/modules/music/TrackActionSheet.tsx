@@ -3,21 +3,19 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { colors } from '@smile/shared';
+import { colors, formatDuration } from '@smile/shared';
 import { useMusic } from './MusicContext';
 import { usePlaylists } from '../playlist/PlaylistContext';
 import { usePlayer } from '../player/PlayerContext';
 import { CoverTile } from './CoverTile';
 
 export function TrackActionSheet() {
-  const { getTrack, getArtist, getAlbum, toggleLike, toggleDownload } =
-    useMusic();
+  const { getTrack, getAlbum, toggleLike, toggleDownload } = useMusic();
   const { playlists, addTrackToPlaylist } = usePlaylists();
   const { actionSheetTrackId, closeActionSheet, addToQueue } = usePlayer();
   const [pickingPlaylist, setPickingPlaylist] = useState(false);
 
   const track = actionSheetTrackId ? getTrack(actionSheetTrackId) : undefined;
-  const artist = track ? getArtist(track.artistId) : undefined;
   const album = track ? getAlbum(track.albumId) : undefined;
 
   const dismiss = () => {
@@ -49,7 +47,8 @@ export function TrackActionSheet() {
                 {track.title}
               </Text>
               <Text style={styles.subtitle} numberOfLines={1}>
-                {artist?.name ?? 'Unknown Artist'} · {album?.title ?? ''}
+                {album ? `${album.title} · ` : ''}
+                {formatDuration(track.durationMs)}
               </Text>
             </View>
           </View>
@@ -132,14 +131,6 @@ export function TrackActionSheet() {
                   }}
                 />
               )}
-              <SheetItem
-                icon="person-outline"
-                label="Go to artist"
-                onPress={() => {
-                  dismiss();
-                  router.push(`/artist/${track.artistId}`);
-                }}
-              />
             </View>
           )}
         </Pressable>

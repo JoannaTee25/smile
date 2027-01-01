@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -14,26 +14,50 @@ import { useMusic } from './MusicContext';
 import { usePlaylists } from '../playlist/PlaylistContext';
 import { useSync } from '../sync/SyncContext';
 import { CoverTile } from './CoverTile';
+import { TrackRow } from './TrackRow';
 
 export function MusicHomeScreen() {
-  const { albums, artists, getArtist } = useMusic();
+  const { tracks, albums } = useMusic();
   const { playlists } = usePlaylists();
   const { syncStatus } = useSync();
 
+  const recentTracks = useMemo(
+    () =>
+      [...tracks].sort(
+        (a, b) =>
+          b.addedAt.localeCompare(a.addedAt) || a.title.localeCompare(b.title)
+      ),
+    [tracks]
+  );
+
+  const recentQueueIds = useMemo(
+    () => recentTracks.map((t) => t.id),
+    [recentTracks]
+  );
+
   const quickItems = [
+    {
+      id: 'all-songs',
+      title: 'All Songs',
+      coverUrl: recentTracks[0]?.coverUrl ?? null,
+      isLiked: false,
+      onPress: () => router.push({ pathname: '/library', params: { filter: 'songs' } }),
+    },
     ...playlists.slice(0, 3).map((pl) => ({
       id: pl.id,
       title: pl.name,
-      route: `/playlist/${pl.id}` as const,
+      coverUrl: pl.coverUrl ?? null,
       isLiked: pl.id === 'pl-liked',
+      onPress: () => router.push(`/playlist/${pl.id}`),
     })),
-    ...albums.slice(0, 3).map((alb) => ({
+    ...albums.slice(0, 2).map((alb) => ({
       id: alb.id,
       title: alb.title,
-      route: `/album/${alb.id}` as const,
+      coverUrl: alb.coverUrl ?? null,
       isLiked: false,
+      onPress: () => router.push(`/album/${alb.id}`),
     })),
-  ];
+  ].slice(0, 6);
 
   const syncLabel =
     syncStatus.state === 'syncing'
@@ -81,11 +105,12 @@ export function MusicHomeScreen() {
             <Pressable
               key={item.id}
               style={styles.quickCard}
-              onPress={() => router.push(item.route)}
+              onPress={item.onPress}
             >
               <CoverTile
                 id={item.id}
                 label={item.title}
+                coverUrl={item.coverUrl}
                 size={54}
                 isLiked={item.isLiked}
               />
@@ -96,30 +121,37 @@ export function MusicHomeScreen() {
           ))}
         </View>
 
-        <Text style={styles.sectionTitle}>Recently added</Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.carousel}
-        >
-          {albums.slice(0, 6).map((alb) => (
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitleInline}>Recently added</Text>
+          {recentTracks.length > 0 && (
             <Pressable
-              key={alb.id}
-              style={styles.card}
-              onPress={() => router.push(`/album/${alb.id}`)}
+              hitSlop={8}
+              onPress={() =>
+                router.push({ pathname: '/library', params: { filter: 'songs' } })
+              }
             >
-              <CoverTile id={alb.id} label={alb.title} size={136} />
-              <Text style={styles.cardTitle} numberOfLines={1}>
-                {alb.title}
-              </Text>
-              <Text style={styles.cardSub} numberOfLines={1}>
-                {getArtist(alb.artistId)?.name ?? 'Artist'}
-              </Text>
+              <Text style={styles.seeAll}>See all ({tracks.length})</Text>
             </Pressable>
-          ))}
-        </ScrollView>
+          )}
+        </View>
+        {recentTracks.length === 0 ? (
+          <Text style={styles.emptyText}>
+            No songs yet. Pair with your laptop in Settings to sync your MP3s.
+          </Text>
+        ) : (
+          <View>
+            {recentTracks.slice(0, 8).map((track) => (
+              <TrackRow
+                key={track.id}
+                track={track}
+                queueIds={recentQueueIds}
+                sourceLabel="Recently added"
+              />
+            ))}
+          </View>
+        )}
 
-        <Text style={styles.sectionTitle}>Recently played</Text>
+        <Text style={styles.sectionTitle}>Your playlists</Text>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -134,6 +166,7 @@ export function MusicHomeScreen() {
               <CoverTile
                 id={pl.id}
                 label={pl.name}
+                coverUrl={pl.coverUrl}
                 size={136}
                 isLiked={pl.id === 'pl-liked'}
               />
@@ -141,31 +174,48 @@ export function MusicHomeScreen() {
                 {pl.name}
               </Text>
               <Text style={styles.cardSub} numberOfLines={1}>
-                {pl.trackIds.length} songs
+                {pl.trackIds.length} song{pl.trackIds.length === 1 ? '' : 's'}
               </Text>
             </Pressable>
           ))}
         </ScrollView>
 
-        <Text style={styles.sectionTitle}>Your artists</Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.carousel}
-        >
-          {artists.map((artist) => (
-            <Pressable
-              key={artist.id}
-              style={styles.artistCard}
-              onPress={() => router.push(`/artist/${artist.id}`)}
+        {albums.length > 0 && (
+          <>
+            <Text style={styles.sectionTitle}>Your albums</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.carousel}
             >
-              <CoverTile id={artist.id} label={artist.name} size={118} round />
-              <Text style={styles.cardTitle} numberOfLines={1}>
-                {artist.name}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
+              {albums.map((alb) => {
+                const songCount = tracks.filter(
+                  (t) => t.albumId === alb.id
+                ).length;
+                return (
+                  <Pressable
+                    key={alb.id}
+                    style={styles.card}
+                    onPress={() => router.push(`/album/${alb.id}`)}
+                  >
+                    <CoverTile
+                      id={alb.id}
+                      label={alb.title}
+                      coverUrl={alb.coverUrl}
+                      size={136}
+                    />
+                    <Text style={styles.cardTitle} numberOfLines={1}>
+                      {alb.title}
+                    </Text>
+                    <Text style={styles.cardSub} numberOfLines={1}>
+                      {songCount} song{songCount === 1 ? '' : 's'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -237,6 +287,30 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    marginTop: 24,
+    marginBottom: 8,
+  },
+  sectionTitleInline: {
+    color: colors.text,
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  seeAll: {
+    color: colors.accentBlue,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  emptyText: {
+    color: colors.textSecondary,
+    fontSize: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
   sectionTitle: {
     color: colors.text,
     fontSize: 20,
@@ -251,10 +325,6 @@ const styles = StyleSheet.create({
   },
   card: {
     width: 136,
-  },
-  artistCard: {
-    width: 118,
-    alignItems: 'center',
   },
   cardTitle: {
     color: colors.text,

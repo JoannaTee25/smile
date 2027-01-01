@@ -21,9 +21,8 @@ export function TrackRow({
   sourceLabel,
   showCover = true,
 }: TrackRowProps) {
-  const { getArtist, getAlbum } = useMusic();
+  const { getAlbum } = useMusic();
   const { currentTrack, playTrack, openActionSheet } = usePlayer();
-  const artist = getArtist(track.artistId);
   const album = getAlbum(track.albumId);
   const isCurrent = currentTrack?.id === track.id;
 
@@ -62,7 +61,8 @@ export function TrackRow({
             />
           )}
           <Text style={styles.subtitle} numberOfLines={1}>
-            {artist?.name ?? 'Unknown Artist'} · {formatDuration(track.durationMs)}
+            {album ? `${album.title} · ` : ''}
+            {formatDuration(track.durationMs)}
           </Text>
         </View>
       </View>

@@ -4,18 +4,17 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { colors } from '@smile/shared';
+import { colors, formatDuration } from '@smile/shared';
 import { useMusic } from '../music/MusicContext';
 import { usePlayer } from './PlayerContext';
 import { CoverTile } from '../music/CoverTile';
 
 export function MiniPlayer() {
-  const { getArtist, getAlbum, toggleLike } = useMusic();
+  const { getAlbum, toggleLike } = useMusic();
   const { currentTrack, isPlaying, progressMs, togglePlay } = usePlayer();
 
   if (!currentTrack) return null;
 
-  const artist = getArtist(currentTrack.artistId);
   const album = getAlbum(currentTrack.albumId);
   const ratio =
     currentTrack.durationMs > 0
@@ -39,7 +38,7 @@ export function MiniPlayer() {
             {currentTrack.title}
           </Text>
           <Text style={styles.subtitle} numberOfLines={1}>
-            {artist?.name ?? 'Unknown Artist'}
+            {album?.title ?? formatDuration(currentTrack.durationMs)}
           </Text>
         </View>
         <Pressable

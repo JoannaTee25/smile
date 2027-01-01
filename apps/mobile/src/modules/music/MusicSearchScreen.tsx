@@ -18,7 +18,7 @@ import { CoverTile } from './CoverTile';
 import { TrackRow } from './TrackRow';
 
 export function MusicSearchScreen() {
-  const { tracks, albums, artists, getArtist } = useMusic();
+  const { tracks, albums, getArtist } = useMusic();
   const { playlists } = usePlaylists();
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
@@ -39,9 +39,6 @@ export function MusicSearchScreen() {
   const matchedAlbums = q
     ? albums.filter((a) => a.title.toLowerCase().includes(q))
     : [];
-  const matchedArtists = q
-    ? artists.filter((a) => a.name.toLowerCase().includes(q))
-    : [];
   const matchedPlaylists = q
     ? playlists.filter((p) => p.name.toLowerCase().includes(q))
     : [];
@@ -56,7 +53,7 @@ export function MusicSearchScreen() {
           <Ionicons name="search" size={18} color={colors.textMuted} />
           <TextInput
             style={styles.input}
-            placeholder="Songs, artists, albums, genres..."
+            placeholder="Songs, playlists, albums, genres..."
             placeholderTextColor={colors.textMuted}
             value={query}
             onChangeText={setQuery}
@@ -127,29 +124,22 @@ export function MusicSearchScreen() {
                     style={styles.entityRow}
                     onPress={() => router.push(`/album/${alb.id}`)}
                   >
-                    <CoverTile id={alb.id} label={alb.title} size={46} />
+                    <CoverTile
+                      id={alb.id}
+                      label={alb.title}
+                      coverUrl={alb.coverUrl}
+                      size={46}
+                    />
                     <View style={{ flex: 1 }}>
                       <Text style={styles.entityTitle}>{alb.title}</Text>
-                      <Text style={styles.entitySub}>Album · {alb.year}</Text>
+                      <Text style={styles.entitySub}>
+                        Album{alb.year > 0 ? ` · ${alb.year}` : ''}
+                      </Text>
                     </View>
                   </Pressable>
                 ))}
               </>
             )}
-
-            {matchedArtists.map((art) => (
-              <Pressable
-                key={art.id}
-                style={styles.entityRow}
-                onPress={() => router.push(`/artist/${art.id}`)}
-              >
-                <CoverTile id={art.id} label={art.name} size={46} round />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.entityTitle}>{art.name}</Text>
-                  <Text style={styles.entitySub}>Artist</Text>
-                </View>
-              </Pressable>
-            ))}
 
             {matchedPlaylists.map((pl) => (
               <Pressable
@@ -160,6 +150,7 @@ export function MusicSearchScreen() {
                 <CoverTile
                   id={pl.id}
                   label={pl.name}
+                  coverUrl={pl.coverUrl}
                   size={46}
                   isLiked={pl.id === 'pl-liked'}
                 />
@@ -174,7 +165,6 @@ export function MusicSearchScreen() {
 
             {matchedTracks.length === 0 &&
               matchedAlbums.length === 0 &&
-              matchedArtists.length === 0 &&
               matchedPlaylists.length === 0 && (
                 <Text style={styles.empty}>
                   No offline matches for &ldquo;{query}&rdquo;.

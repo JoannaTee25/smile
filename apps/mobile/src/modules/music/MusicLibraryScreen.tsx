@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -9,21 +9,42 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { colors } from '@smile/shared';
+import { router, useLocalSearchParams } from 'expo-router';
+import { colors, formatDuration } from '@smile/shared';
 import { useMusic } from './MusicContext';
 import { usePlaylists } from '../playlist/PlaylistContext';
+import { usePlayer } from '../player/PlayerContext';
 import { CoverTile } from './CoverTile';
+import { TrackRow } from './TrackRow';
 
-type Filter = 'all' | 'playlists' | 'artists' | 'albums' | 'downloaded';
+type Filter = 'all' | 'songs' | 'playlists' | 'albums' | 'downloaded';
 type SortMode = 'recent' | 'az';
 
 export function MusicLibraryScreen() {
-  const { artists, albums, tracks, getArtist } = useMusic();
+  const { albums, tracks } = useMusic();
   const { playlists, createPlaylist } = usePlaylists();
+  const { playTrack } = usePlayer();
+  const params = useLocalSearchParams<{ filter?: string }>();
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<SortMode>('recent');
   const [grid, setGrid] = useState(false);
+
+  useEffect(() => {
+    if (params.filter === 'songs') {
+      setFilter('songs');
+    }
+  }, [params.filter]);
+
+  const sortedTracks = useMemo(() => {
+    const copy = [...tracks];
+    if (sort === 'az') {
+      return copy.sort((a, b) => a.title.localeCompare(b.title));
+    }
+    return copy.sort(
+      (a, b) =>
+        b.addedAt.localeCompare(a.addedAt) || a.title.localeCompare(b.title)
+    );
+  }, [tracks, sort]);
 
   const downloadedAlbums = albums.filter((alb) =>
     tracks.some((t) => t.albumId === alb.id && t.downloaded)
@@ -40,8 +61,8 @@ export function MusicLibraryScreen() {
     id: string;
     title: string;
     subtitle: string;
-    route: `/playlist/${string}` | `/album/${string}` | `/artist/${string}`;
-    round?: boolean;
+    route: `/playlist/${string}` | `/album/${string}`;
+    coverUrl?: string | null;
     isLiked?: boolean;
     downloaded?: boolean;
   }[] = [];
@@ -54,6 +75,7 @@ export function MusicLibraryScreen() {
         title: liked.name,
         subtitle: `Playlist · ${liked.trackIds.length} songs`,
         route: `/playlist/${liked.id}`,
+        coverUrl: liked.coverUrl,
         isLiked: true,
         downloaded: true,
       });
@@ -64,18 +86,7 @@ export function MusicLibraryScreen() {
         title: pl.name,
         subtitle: `Playlist · ${pl.trackIds.length} songs`,
         route: `/playlist/${pl.id}`,
-      });
-    });
-  }
-
-  if (filter === 'all' || filter === 'artists') {
-    sortByName(artists).forEach((art) => {
-      items.push({
-        id: art.id,
-        title: art.name,
-        subtitle: 'Artist',
-        route: `/artist/${art.id}`,
-        round: true,
+        coverUrl: pl.coverUrl,
       });
     });
   }
@@ -83,18 +94,31 @@ export function MusicLibraryScreen() {
   if (filter === 'all' || filter === 'albums' || filter === 'downloaded') {
     const source = filter === 'downloaded' ? downloadedAlbums : albums;
     sortByName(source).forEach((alb) => {
-      const hasDownload = tracks.some(
-        (t) => t.albumId === alb.id && t.downloaded
-      );
+      const albTracks = tracks.filter((t) => t.albumId === alb.id);
+      const hasDownload = albTracks.some((t) => t.downloaded);
       items.push({
         id: alb.id,
         title: alb.title,
-        subtitle: `Album · ${getArtist(alb.artistId)?.name ?? 'Artist'}`,
+        subtitle: `Album · ${albTracks.length} song${albTracks.length === 1 ? '' : 's'}`,
         route: `/album/${alb.id}`,
+        coverUrl: alb.coverUrl,
         downloaded: hasDownload,
       });
     });
   }
+
+  const visibleTracks = useMemo(() => {
+    if (filter === 'songs' || filter === 'all') return sortedTracks;
+    if (filter === 'downloaded') {
+      return sortedTracks.filter((t) => t.downloaded);
+    }
+    return [];
+  }, [filter, sortedTracks]);
+
+  const visibleTrackIds = useMemo(
+    () => visibleTracks.map((t) => t.id),
+    [visibleTracks]
+  );
 
   const handleCreatePlaylist = () => {
     const pl = createPlaylist(`Playlist #${playlists.length}`);
@@ -121,8 +145,8 @@ export function MusicLibraryScreen() {
         {(
           [
             ['all', 'All'],
+            ['songs', 'Songs'],
             ['playlists', 'Playlists'],
-            ['artists', 'Artists'],
             ['albums', 'Albums'],
             ['downloaded', 'Downloaded'],
           ] as [Filter, string][]
@@ -188,8 +212,8 @@ export function MusicLibraryScreen() {
               <CoverTile
                 id={item.id}
                 label={item.title}
+                coverUrl={item.coverUrl}
                 size={156}
-                round={item.round}
                 isLiked={item.isLiked}
               />
               <Text style={styles.itemTitle} numberOfLines={1}>
@@ -208,8 +232,8 @@ export function MusicLibraryScreen() {
               <CoverTile
                 id={item.id}
                 label={item.title}
+                coverUrl={item.coverUrl}
                 size={54}
-                round={item.round}
                 isLiked={item.isLiked}
               />
               <View style={{ flex: 1 }}>
@@ -231,6 +255,40 @@ export function MusicLibraryScreen() {
                 </View>
               </View>
             </Pressable>
+          )
+        )}
+
+        {!grid && items.length > 0 && visibleTracks.length > 0 && (
+          <Text style={styles.sectionLabel}>Songs</Text>
+        )}
+
+        {visibleTracks.map((t) =>
+          grid ? (
+            <Pressable
+              key={t.id}
+              style={styles.gridCard}
+              onPress={() => playTrack(t.id, visibleTrackIds, 'Songs')}
+            >
+              <CoverTile
+                id={t.albumId || t.id}
+                label={t.title}
+                coverUrl={t.coverUrl}
+                size={156}
+              />
+              <Text style={styles.itemTitle} numberOfLines={1}>
+                {t.title}
+              </Text>
+              <Text style={styles.itemSub} numberOfLines={1}>
+                {formatDuration(t.durationMs)}
+              </Text>
+            </Pressable>
+          ) : (
+            <TrackRow
+              key={t.id}
+              track={t}
+              queueIds={visibleTrackIds}
+              sourceLabel={sort === 'recent' ? 'Recently added' : 'Songs'}
+            />
           )
         )}
       </ScrollView>
@@ -309,6 +367,16 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingBottom: 24,
+  },
+  sectionLabel: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    paddingHorizontal: 16,
+    marginTop: 16,
+    marginBottom: 4,
   },
   gridContent: {
     flexDirection: 'row',

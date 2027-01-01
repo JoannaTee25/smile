@@ -22,7 +22,7 @@ const ART_SIZE = Math.min(340, width - 56);
 
 export function NowPlayingScreen() {
   const insets = useSafeAreaInsets();
-  const { getArtist, getAlbum, toggleLike } = useMusic();
+  const { getAlbum, toggleLike } = useMusic();
   const {
     currentTrack,
     sourceLabel,
@@ -47,7 +47,6 @@ export function NowPlayingScreen() {
     );
   }
 
-  const artist = getArtist(currentTrack.artistId);
   const album = getAlbum(currentTrack.albumId);
   const [c1, c2] = coverColors(currentTrack.albumId || currentTrack.id);
   const ratio =
@@ -107,9 +106,11 @@ export function NowPlayingScreen() {
             <Text style={styles.title} numberOfLines={1}>
               {currentTrack.title}
             </Text>
-            <Text style={styles.artist} numberOfLines={1}>
-              {artist?.name ?? 'Unknown Artist'}
-            </Text>
+            {album?.title ? (
+              <Text style={styles.artist} numberOfLines={1}>
+                {album.title}
+              </Text>
+            ) : null}
           </View>
           <Pressable
             hitSlop={12}
