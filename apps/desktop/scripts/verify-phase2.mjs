@@ -5,6 +5,7 @@ import path from 'node:path';
 import { LibraryDatabase } from '../src/main/modules/music/library.db.ts';
 import {
   commitStagedUpload,
+  importMp3Targets,
   processMp3Files,
 } from '../src/main/modules/upload/mp3.importer.ts';
 import { parseByteRange } from '../src/main/modules/player/byte-range.ts';
@@ -110,6 +111,7 @@ async function run() {
   const db = new LibraryDatabase(libraryDir);
   try {
     // 1. Process all 4 files — verify NO auto-created albums or custom playlists!
+    // Missing artist tag now auto-imports with 'Unknown Artist' so folder scans never stall.
     const items = await processMp3Files(
       [badTextPath, song1Path, song1DupPath, missingArtistPath],
       db,
@@ -119,9 +121,11 @@ async function run() {
     assert.equal(items[0].status, 'invalid', 'non-mp3 should be invalid');
     assert.equal(items[1].status, 'uploaded', 'song1.mp3 should import');
     assert.equal(items[2].status, 'duplicate', 'copy should be skipped as duplicate');
-    assert.equal(items[3].status, 'missing-meta', 'missing artist should stage');
+    assert.equal(items[3].status, 'uploaded', 'missing artist should auto-import with fallback artist');
+    assert.equal(items[3].artist, 'Unknown Artist');
 
     const track1Id = items[1].trackId;
+    const track2Id = items[3].trackId;
     assert.ok(track1Id, 'uploaded item should carry trackId');
     assert.ok(
       fs.existsSync(path.join(libraryDir, 'tracks', `${track1Id}.mp3`)),
@@ -129,29 +133,62 @@ async function run() {
     );
 
     const snap1 = db.getSnapshot();
-    assert.equal(snap1.tracks.length, 1);
+    assert.equal(snap1.tracks.length, 2);
     assert.equal(snap1.albums.length, 0, 'uploading MP3 must NOT auto-create albums');
     assert.equal(
       snap1.playlists.filter((p) => !p.isSystem).length,
       0,
       'uploading MP3 must NOT auto-create playlists'
     );
-    assert.equal(snap1.tracks[0].albumId, '', 'uploaded track starts as standalone song');
-    assert.equal(snap1.tracks[0].title, 'Sky Postcard');
-    assert.equal(snap1.tracks[0].genre, 'Indie Pop');
-    assert.equal(snap1.tracks[0].year, 2026);
-    assert.equal(snap1.tracks[0].trackNo, 1);
-    assert.ok(snap1.tracks[0].durationMs > 0, 'duration should be parsed');
+    const track1Snap = snap1.tracks.find((t) => t.id === track1Id);
+    assert.equal(track1Snap.albumId, '', 'uploaded track starts as standalone song');
+    assert.equal(track1Snap.title, 'Sky Postcard');
+    assert.equal(track1Snap.genre, 'Indie Pop');
+    assert.equal(track1Snap.year, 2026);
+    assert.equal(track1Snap.trackNo, 1);
+    assert.ok(track1Snap.durationMs > 0, 'duration should be parsed');
     assert.ok(
-      snap1.tracks[0].coverUrl?.startsWith('smile-media://cover/'),
+      track1Snap.coverUrl?.startsWith('smile-media://cover/'),
       'embedded cover should be extracted'
     );
 
-    // 2. Commit staged missing-artist upload (still standalone song)
-    const staged = items[3];
+    // 2. Single-file duplicate check via importMp3Targets
+    const singleDup = await importMp3Targets([song1Path], db, libraryDir);
+    assert.equal(singleDup.summary.sourceKind, 'file');
+    assert.equal(singleDup.summary.alreadyExistingCount, 1);
+    assert.equal(singleDup.summary.newlyImportedCount, 0);
+    assert.equal(singleDup.summary.alreadyExistingTitles[0], 'Sky Postcard');
+
+    // 3. Folder scan with nested subfolder (mix of already-imported + brand-new songs)
+    const folderScanDir = path.join(tempRoot, 'batch-folder');
+    const nestedDir = path.join(folderScanDir, 'sub');
+    fs.mkdirSync(nestedDir, { recursive: true });
+    fs.writeFileSync(path.join(folderScanDir, 'already_here.mp3'), song1Bytes);
+    fs.writeFileSync(
+      path.join(nestedDir, 'brand_new_1.mp3'),
+      buildSyntheticMp3({ TIT2: 'Neon Breeze', TPE1: 'Theo Park', TYER: '2027' }, false)
+    );
+    fs.writeFileSync(
+      path.join(nestedDir, 'brand_new_no_artist.mp3'),
+      buildSyntheticMp3({ TIT2: 'Untitled Sketch' }, false)
+    );
+    const folderRes = await importMp3Targets([folderScanDir], db, libraryDir);
+    assert.equal(folderRes.summary.sourceKind, 'folder');
+    assert.equal(folderRes.summary.totalMp3Found, 3);
+    assert.equal(folderRes.summary.alreadyExistingCount, 1);
+    assert.equal(folderRes.summary.newlyImportedCount, 2);
+    assert.deepEqual(folderRes.summary.alreadyExistingTitles, ['Sky Postcard']);
+    assert.equal(folderRes.summary.newlyImportedTitles.length, 2);
+
+    // 4. Direct commitStagedUpload API remains working for manual commits
+    const manualPath = path.join(incomingDir, 'manual_staged.mp3');
+    fs.writeFileSync(
+      manualPath,
+      buildSyntheticMp3({ TIT2: 'Voice Memo Fixed', TYER: '2026' }, false)
+    );
     const committed = await commitStagedUpload(
       {
-        sourcePath: staged.sourcePath,
+        sourcePath: manualPath,
         title: 'Voice Memo Fixed',
         artist: 'Theo Park',
         album: '',
@@ -160,17 +197,19 @@ async function run() {
         discNo: 1,
         year: 2026,
         genre: 'Acoustic',
-        existingCoverFileName: staged.coverFileName,
       },
       db,
       libraryDir
     );
     assert.equal(committed.status, 'uploaded');
-    const track2Id = committed.trackId;
     const snap2 = db.getSnapshot();
-    assert.equal(snap2.tracks.length, 2);
+    assert.equal(snap2.tracks.length, 5);
     assert.equal(snap2.albums.length, 0, 'committing staged song must NOT auto-create albums');
-    assert.equal(snap2.artists.length, 2);
+
+    const extraTrackIds = [
+      ...folderRes.items.filter((i) => i.status === 'uploaded').map((i) => i.trackId),
+      committed.trackId,
+    ];
 
     // 3. Manual album creation, persistence while empty, add/remove song, delete album keeps songs
     const { album: manualAlbum, snapshot: afterAlbumCreate } = db.createAlbum({
@@ -204,7 +243,7 @@ async function run() {
     assert.equal(afterDeleteAlbum.albums.length, 0);
     assert.equal(
       afterDeleteAlbum.tracks.length,
-      2,
+      2 + extraTrackIds.length,
       'deleting an album must NOT delete songs'
     );
     assert.equal(
@@ -247,13 +286,13 @@ async function run() {
     const track1AudioPath = path.join(libraryDir, 'tracks', `${track1Id}.mp3`);
     assert.ok(fs.existsSync(track1AudioPath));
     const afterDelete = db.deleteTracks([track1Id]);
-    assert.equal(afterDelete.tracks.length, 1);
+    assert.equal(afterDelete.tracks.length, 1 + extraTrackIds.length);
     assert.ok(!fs.existsSync(track1AudioPath));
     assert.ok(db.getRawTrackTombstone(track1Id)?.deletedAt);
 
     const reimported = await processMp3Files([song1Path], db, libraryDir);
     assert.equal(reimported[0].status, 'uploaded');
-    assert.equal(db.getSnapshot().tracks.length, 2);
+    assert.equal(db.getSnapshot().tracks.length, 2 + extraTrackIds.length);
 
     // 7. Byte-range parsing
     assert.deepEqual(parseByteRange(null, 1000), {

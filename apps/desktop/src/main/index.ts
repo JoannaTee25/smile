@@ -9,9 +9,8 @@ import type {
 import { SettingsStore } from './modules/user/settings.store.ts';
 import { LibraryDatabase } from './modules/music/library.db.ts';
 import {
-  collectMp3FilesInFolder,
   commitStagedUpload,
-  processMp3Files,
+  importMp3Targets,
   saveCoverFromFile,
 } from './modules/upload/mp3.importer.ts';
 import {
@@ -160,8 +159,8 @@ function registerIpcHandlers(): void {
     const result = mainWindow
       ? await dialog.showOpenDialog(mainWindow, options)
       : await dialog.showOpenDialog(options);
-    if (result.canceled || result.filePaths.length === 0) return [];
-    return collectMp3FilesInFolder(result.filePaths[0]);
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return result.filePaths[0];
   });
 
   ipcMain.handle('dialog:pickCoverImage', async () => {
@@ -182,18 +181,18 @@ function registerIpcHandlers(): void {
       ? filePaths.filter((p): p is string => typeof p === 'string' && p.length > 0)
       : [];
 
-    const items = await processMp3Files(
+    const { items, summary } = await importMp3Targets(
       cleanPaths,
       libraryDb,
       settingsStore.get().musicFolder,
-      (item) => {
+      (progress) => {
         if (!event.sender.isDestroyed()) {
-          event.sender.send('upload:progress', item);
+          event.sender.send('upload:progress', progress);
         }
       }
     );
 
-    return { items, snapshot: libraryDb.getSnapshot() };
+    return { items, summary, snapshot: libraryDb.getSnapshot() };
   });
 
   ipcMain.handle(

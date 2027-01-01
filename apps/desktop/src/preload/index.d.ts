@@ -7,6 +7,8 @@ import type {
   Playlist,
   StagedUploadCommit,
   TrackMetadataPatch,
+  UploadImportSummary,
+  UploadProgressEvent,
   UploadQueueItem,
 } from '@smile/shared';
 
@@ -25,11 +27,13 @@ export interface SmileApi {
   revokePairedDevice: (deviceId: string) => Promise<DesktopSyncInfo>;
   pickMusicFolder: () => Promise<string | null>;
   pickMp3Files: () => Promise<string[]>;
-  pickMp3Folder: () => Promise<string[]>;
+  pickMp3Folder: () => Promise<string | null>;
   pickCoverImage: () => Promise<string | null>;
-  importFiles: (
-    filePaths: string[]
-  ) => Promise<{ items: UploadQueueItem[]; snapshot: LibrarySnapshot }>;
+  importFiles: (filePaths: string[]) => Promise<{
+    items: UploadQueueItem[];
+    summary: UploadImportSummary;
+    snapshot: LibrarySnapshot;
+  }>;
   commitStagedUpload: (
     payload: StagedUploadCommit
   ) => Promise<{ item: UploadQueueItem; snapshot: LibrarySnapshot }>;
@@ -66,7 +70,9 @@ export interface SmileApi {
     trackId: string
   ) => Promise<LibrarySnapshot>;
   recordPlay: (trackId: string) => Promise<void>;
-  onUploadProgress: (callback: (item: UploadQueueItem) => void) => () => void;
+  onUploadProgress: (
+    callback: (event: UploadProgressEvent) => void
+  ) => () => void;
   onSyncInfoChanged: (callback: (info: DesktopSyncInfo) => void) => () => void;
   onSnapshotChanged: (callback: (snapshot: LibrarySnapshot) => void) => () => void;
 }

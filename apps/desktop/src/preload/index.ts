@@ -6,7 +6,7 @@ import type {
   LibrarySnapshot,
   StagedUploadCommit,
   TrackMetadataPatch,
-  UploadQueueItem,
+  UploadProgressEvent,
 } from '@smile/shared';
 
 const smileApi = {
@@ -66,9 +66,14 @@ const smileApi = {
   recordPlay: (trackId: string) =>
     ipcRenderer.invoke('player:recordPlay', trackId),
 
-  onUploadProgress: (callback: (item: UploadQueueItem) => void): (() => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, item: UploadQueueItem) => {
-      callback(item);
+  onUploadProgress: (
+    callback: (event: UploadProgressEvent) => void
+  ): (() => void) => {
+    const listener = (
+      _event: Electron.IpcRendererEvent,
+      payload: UploadProgressEvent
+    ) => {
+      callback(payload);
     };
     ipcRenderer.on('upload:progress', listener);
     return () => {

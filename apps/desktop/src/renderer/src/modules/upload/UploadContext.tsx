@@ -5,12 +5,23 @@ import React, {
   useEffect,
   useState,
 } from 'react';
-import type { UploadQueueItem } from '@smile/shared';
+import type { UploadImportSummary, UploadQueueItem } from '@smile/shared';
 import { useMusic } from '../music/MusicContext';
+
+interface ImportProgressState {
+  current: number;
+  total: number;
+  fileName: string;
+}
 
 interface UploadContextValue {
   uploadQueue: UploadQueueItem[];
   importing: boolean;
+  importProgress: ImportProgressState | null;
+  lastSummary: UploadImportSummary | null;
+  promptSummary: UploadImportSummary | null;
+  dismissPromptSummary: () => void;
+  clearLastSummary: () => void;
   browseFiles: () => Promise<void>;
   browseFolder: () => Promise<void>;
   importPaths: (filePaths: string[]) => Promise<void>;
@@ -28,20 +39,34 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
   const { applySnapshot, updateTracksMetadata } = useMusic();
   const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
   const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] =
+    useState<ImportProgressState | null>(null);
+  const [lastSummary, setLastSummary] = useState<UploadImportSummary | null>(
+    null
+  );
+  const [promptSummary, setPromptSummary] =
+    useState<UploadImportSummary | null>(null);
 
   useEffect(() => {
     if (!window.smile) return;
-    const unsubscribe = window.smile.onUploadProgress((item) => {
-      setUploadQueue((prev) => {
-        const idx = prev.findIndex((x) => x.id === item.id);
-        if (idx >= 0) {
-          const copy = [...prev];
-          copy[idx] = item;
-          return copy;
-        }
-        return [item, ...prev];
-      });
-    });
+    const unsubscribe = window.smile.onUploadProgress(
+      ({ item, current, total }) => {
+        setImportProgress({
+          current,
+          total,
+          fileName: item.fileName,
+        });
+        setUploadQueue((prev) => {
+          const idx = prev.findIndex((x) => x.id === item.id);
+          if (idx >= 0) {
+            const copy = [...prev];
+            copy[idx] = item;
+            return copy;
+          }
+          return [item, ...prev];
+        });
+      }
+    );
     return unsubscribe;
   }, []);
 
@@ -49,11 +74,23 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     async (filePaths: string[]) => {
       if (!window.smile || filePaths.length === 0) return;
       setImporting(true);
+      setImportProgress(null);
       try {
         const res = await window.smile.importFiles(filePaths);
         applySnapshot(res.snapshot);
+        setLastSummary(res.summary);
+
+        if (
+          res.summary.sourceKind === 'folder' ||
+          res.summary.sourceKind === 'files' ||
+          res.summary.alreadyExistingCount > 0 ||
+          res.summary.invalidCount > 0
+        ) {
+          setPromptSummary(res.summary);
+        }
       } finally {
         setImporting(false);
+        setImportProgress(null);
       }
     },
     [applySnapshot]
@@ -69,11 +106,19 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
 
   const browseFolder = useCallback(async () => {
     if (!window.smile) return;
-    const paths = await window.smile.pickMp3Folder();
-    if (paths.length > 0) {
-      await importPaths(paths);
+    const folderPath = await window.smile.pickMp3Folder();
+    if (folderPath) {
+      await importPaths([folderPath]);
     }
   }, [importPaths]);
+
+  const dismissPromptSummary = useCallback(() => {
+    setPromptSummary(null);
+  }, []);
+
+  const clearLastSummary = useCallback(() => {
+    setLastSummary(null);
+  }, []);
 
   const importDroppedFiles = useCallback(
     async (files: File[]) => {
@@ -160,6 +205,11 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
       value={{
         uploadQueue,
         importing,
+        importProgress,
+        lastSummary,
+        promptSummary,
+        dismissPromptSummary,
+        clearLastSummary,
         browseFiles,
         browseFolder,
         importPaths,

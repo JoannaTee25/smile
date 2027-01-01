@@ -1,7 +1,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { StagedUploadCommit, UploadQueueItem } from '@smile/shared';
+import type {
+  StagedUploadCommit,
+  UploadImportSummary,
+  UploadProgressEvent,
+  UploadQueueItem,
+} from '@smile/shared';
 import { ensureLibraryDirs } from '../user/settings.store.ts';
 import type { LibraryDatabase } from '../music/library.db.ts';
 
@@ -93,13 +98,16 @@ export async function processMp3Files(
   filePaths: string[],
   db: LibraryDatabase,
   musicFolder: string,
-  onItem?: (item: UploadQueueItem) => void
+  onItem?: (item: UploadQueueItem, current: number, total: number) => void
 ): Promise<UploadQueueItem[]> {
   const { tracks: tracksDir } = ensureLibraryDirs(musicFolder);
   const { parseFile, selectCover } = await import('music-metadata');
   const results: UploadQueueItem[] = [];
+  const total = filePaths.length;
 
-  for (const filePath of filePaths) {
+  for (let index = 0; index < total; index += 1) {
+    const filePath = filePaths[index];
+    const current = index + 1;
     const queueId = `up-${crypto.randomUUID()}`;
     const fileName = path.basename(filePath);
 
@@ -123,7 +131,7 @@ export async function processMp3Files(
         genre: '',
       };
       results.push(item);
-      onItem?.(item);
+      onItem?.(item, current, total);
       continue;
     }
 
@@ -142,7 +150,7 @@ export async function processMp3Files(
           fileSizeBytes: size,
           status: 'duplicate',
           progress: 100,
-          error: 'Duplicate – skipped',
+          error: 'Already in library – skipped',
           title: duplicate.title,
           artist: '',
           album: '',
@@ -155,7 +163,7 @@ export async function processMp3Files(
           trackId: duplicate.id,
         };
         results.push(item);
-        onItem?.(item);
+        onItem?.(item, current, total);
         continue;
       }
 
@@ -169,7 +177,7 @@ export async function processMp3Files(
       const coverUrl = coverUrlFor(coverFileName);
 
       const title = common.title?.trim() || cleanTitleFromPath(filePath);
-      const artist = common.artist?.trim() || '';
+      const artist = common.artist?.trim() || 'Unknown Artist';
       const trackNo = common.trackNumber ?? 1;
       const discNo = common.discNumber ?? 1;
       const year = common.year ?? new Date().getFullYear();
@@ -178,33 +186,6 @@ export async function processMp3Files(
         1000,
         Math.round((metadata.format.duration ?? 0) * 1000)
       );
-
-      if (!artist) {
-        item = {
-          id: queueId,
-          fileName,
-          fileSizeBytes: size,
-          status: 'missing-meta',
-          progress: 0,
-          error: 'Missing artist',
-          title,
-          artist: '',
-          album: '',
-          albumArtist: '',
-          trackNo: String(trackNo),
-          discNo: String(discNo),
-          year: String(year),
-          genre,
-          sourcePath: filePath,
-          coverUrl,
-          coverFileName,
-          durationMs,
-          sha256,
-        };
-        results.push(item);
-        onItem?.(item);
-        continue;
-      }
 
       const trackId = crypto.randomUUID();
       const storedFileName = `${trackId}.mp3`;
@@ -275,10 +256,85 @@ export async function processMp3Files(
     }
 
     results.push(item);
-    onItem?.(item);
+    onItem?.(item, current, total);
   }
 
   return results;
+}
+
+export async function importMp3Targets(
+  inputPaths: string[],
+  db: LibraryDatabase,
+  musicFolder: string,
+  onProgress?: (event: UploadProgressEvent) => void
+): Promise<{ items: UploadQueueItem[]; summary: UploadImportSummary }> {
+  let hasDirectory = false;
+  const expanded: string[] = [];
+  const seen = new Set<string>();
+
+  const pushUnique = (targetPath: string): void => {
+    const normalized = path.resolve(targetPath);
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      expanded.push(targetPath);
+    }
+  };
+
+  for (const inputPath of inputPaths) {
+    if (!inputPath || typeof inputPath !== 'string') continue;
+    try {
+      if (fs.existsSync(inputPath) && fs.statSync(inputPath).isDirectory()) {
+        hasDirectory = true;
+        const folderMp3s = collectMp3FilesInFolder(inputPath);
+        for (const mp3Path of folderMp3s) {
+          pushUnique(mp3Path);
+        }
+      } else {
+        pushUnique(inputPath);
+      }
+    } catch {
+      pushUnique(inputPath);
+    }
+  }
+
+  const sourceKind: UploadImportSummary['sourceKind'] = hasDirectory
+    ? 'folder'
+    : inputPaths.length === 1
+    ? 'file'
+    : 'files';
+
+  const label =
+    inputPaths.length === 1
+      ? path.basename(inputPaths[0]) || inputPaths[0]
+      : `${inputPaths.length} files`;
+
+  const items = await processMp3Files(
+    expanded,
+    db,
+    musicFolder,
+    (item, current, total) => {
+      onProgress?.({ item, current, total });
+    }
+  );
+
+  const newlyImportedItems = items.filter((i) => i.status === 'uploaded');
+  const alreadyExistingItems = items.filter((i) => i.status === 'duplicate');
+  const invalidItems = items.filter((i) => i.status === 'invalid');
+
+  const summary: UploadImportSummary = {
+    sourceKind,
+    label,
+    totalMp3Found: newlyImportedItems.length + alreadyExistingItems.length,
+    newlyImportedCount: newlyImportedItems.length,
+    alreadyExistingCount: alreadyExistingItems.length,
+    invalidCount: invalidItems.length,
+    alreadyExistingTitles: alreadyExistingItems.map(
+      (i) => i.title || i.fileName
+    ),
+    newlyImportedTitles: newlyImportedItems.map((i) => i.title || i.fileName),
+  };
+
+  return { items, summary };
 }
 
 export async function commitStagedUpload(
@@ -305,7 +361,7 @@ export async function commitStagedUpload(
       fileSizeBytes: size,
       status: 'duplicate',
       progress: 100,
-      error: 'Duplicate – skipped',
+      error: 'Already in library – skipped',
       title: duplicate.title,
       artist,
       album: payload.album,

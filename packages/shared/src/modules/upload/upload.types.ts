@@ -42,3 +42,20 @@ export interface StagedUploadCommit {
   coverImagePath?: string;
   existingCoverFileName?: string | null;
 }
+
+export interface UploadImportSummary {
+  sourceKind: 'file' | 'files' | 'folder';
+  label: string;
+  totalMp3Found: number;
+  newlyImportedCount: number;
+  alreadyExistingCount: number;
+  invalidCount: number;
+  alreadyExistingTitles: string[];
+  newlyImportedTitles: string[];
+}
+
+export interface UploadProgressEvent {
+  item: UploadQueueItem;
+  current: number;
+  total: number;
+}
