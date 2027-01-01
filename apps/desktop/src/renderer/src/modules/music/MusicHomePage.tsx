@@ -1,16 +1,22 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Play, UploadCloud } from 'lucide-react';
+import { Play, Plus, UploadCloud } from 'lucide-react';
 import { greeting } from '@smile/shared';
 import { useMusic } from './MusicContext';
 import { usePlaylists } from '../playlist/PlaylistContext';
 import { usePlayer } from '../player/PlayerContext';
 import { CoverTile } from './CoverTile';
+import { TrackTable } from './TrackTable';
+import { CreateCollectionModal } from './CreateCollectionModal';
 
 export function MusicHomePage() {
-  const { albums, artists, tracks, loading, getArtist } = useMusic();
+  const { albums, tracks, loading, getArtist } = useMusic();
   const { playlists } = usePlaylists();
   const { playTrack } = usePlayer();
   const navigate = useNavigate();
+  const [createKind, setCreateKind] = useState<'playlist' | 'album' | null>(
+    null
+  );
 
   if (!loading && tracks.length === 0) {
     return (
@@ -36,7 +42,7 @@ export function MusicHomePage() {
             Your Smile library is empty
           </h2>
           <p style={{ color: '#B3B3B3', maxWidth: 460, lineHeight: 1.5 }}>
-            Import your own MP3 files from this Windows laptop. Smile reads ID3 tags and album art automatically, skips duplicates, and stores everything locally in SQLite.
+            Import your own MP3 files from this Windows laptop. Songs are saved cleanly as standalone tracks, and you build playlists and albums manually whenever you want.
           </p>
           <button
             className="btn-gradient"
@@ -51,16 +57,41 @@ export function MusicHomePage() {
     );
   }
 
+  const customPlaylists = playlists.filter(
+    (pl) => !pl.isSystem && pl.id !== 'pl-liked'
+  );
+  const likedPlaylist = playlists.find((pl) => pl.id === 'pl-liked');
+
   const quickItems = [
-    ...playlists.slice(0, 3).map((pl) => ({
+    {
+      id: 'all-songs',
+      title: 'All Songs',
+      to: '/songs',
+      isLiked: false,
+      coverUrl: null,
+      trackIds: tracks.map((t) => t.id),
+    },
+    ...(likedPlaylist
+      ? [
+          {
+            id: likedPlaylist.id,
+            title: likedPlaylist.name,
+            to: `/playlist/${likedPlaylist.id}`,
+            isLiked: true,
+            coverUrl: likedPlaylist.coverUrl,
+            trackIds: likedPlaylist.trackIds,
+          },
+        ]
+      : []),
+    ...customPlaylists.slice(0, 2).map((pl) => ({
       id: pl.id,
       title: pl.name,
       to: `/playlist/${pl.id}`,
-      isLiked: pl.id === 'pl-liked',
+      isLiked: false,
       coverUrl: pl.coverUrl,
       trackIds: pl.trackIds,
     })),
-    ...albums.slice(0, 3).map((alb) => ({
+    ...albums.slice(0, 2).map((alb) => ({
       id: alb.id,
       title: alb.title,
       to: `/album/${alb.id}`,
@@ -74,144 +105,176 @@ export function MusicHomePage() {
     <div className="page-pad">
       <h1 className="page-title">{greeting()}</h1>
 
-      {quickItems.length > 0 && (
-        <div className="quick-grid">
-          {quickItems.map((item) => (
-            <button
-              key={item.id}
-              className="quick-card"
-              onClick={() => navigate(item.to)}
+      <div className="quick-grid">
+        {quickItems.map((item) => (
+          <button
+            key={item.id}
+            className="quick-card"
+            onClick={() => navigate(item.to)}
+          >
+            <CoverTile
+              id={item.id}
+              label={item.title}
+              coverUrl={item.coverUrl}
+              size={58}
+              isLiked={item.isLiked}
+            />
+            <span className="quick-card-title">{item.title}</span>
+            <span
+              className="quick-play"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (item.trackIds[0]) {
+                  playTrack(item.trackIds[0], item.trackIds, item.title);
+                }
+              }}
             >
-              <CoverTile
-                id={item.id}
-                label={item.title}
-                coverUrl={item.coverUrl}
-                size={58}
-                isLiked={item.isLiked}
+              <Play
+                size={16}
+                fill="#0b0e14"
+                color="#0b0e14"
+                style={{ marginLeft: 2 }}
               />
-              <span className="quick-card-title">{item.title}</span>
-              <span
-                className="quick-play"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (item.trackIds[0]) {
-                    playTrack(item.trackIds[0], item.trackIds, item.title);
-                  }
-                }}
-              >
-                <Play
-                  size={16}
-                  fill="#0b0e14"
-                  color="#0b0e14"
-                  style={{ marginLeft: 2 }}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      <div className="section-header">
+        <h2 className="section-title">Recently uploaded songs</h2>
+        <button className="btn-secondary" onClick={() => navigate('/songs')}>
+          Show all ({tracks.length})
+        </button>
+      </div>
+      <TrackTable
+        tracks={tracks.slice(0, 10)}
+        sourceLabel="Recently uploaded"
+        showAlbum={false}
+      />
+
+      <div className="section-header">
+        <h2 className="section-title">Your playlists</h2>
+        <button
+          className="btn-secondary"
+          onClick={() => setCreateKind('playlist')}
+        >
+          <Plus size={14} />
+          <span>New playlist</span>
+        </button>
+      </div>
+      {customPlaylists.length === 0 ? (
+        <p style={{ color: '#727272', fontSize: 13 }}>
+          No playlists yet. Click &ldquo;New playlist&rdquo; to create one and add songs manually.
+        </p>
+      ) : (
+        <div className="card-grid">
+          {customPlaylists.map((pl) => (
+            <button
+              key={pl.id}
+              className="media-card"
+              onClick={() => navigate(`/playlist/${pl.id}`)}
+            >
+              <div className="cover-wrap">
+                <CoverTile
+                  id={pl.id}
+                  label={pl.name}
+                  coverUrl={pl.coverUrl}
+                  size="100%"
                 />
+                <span
+                  className="media-card-play"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (pl.trackIds[0]) {
+                      playTrack(pl.trackIds[0], pl.trackIds, pl.name);
+                    }
+                  }}
+                >
+                  <Play
+                    size={18}
+                    fill="#0b0e14"
+                    color="#0b0e14"
+                    style={{ marginLeft: 2 }}
+                  />
+                </span>
+              </div>
+              <span className="media-card-title">{pl.name}</span>
+              <span className="media-card-sub">
+                {pl.trackIds.length} song{pl.trackIds.length === 1 ? '' : 's'}
               </span>
             </button>
           ))}
         </div>
       )}
 
-      {albums.length > 0 && (
-        <>
-          <div className="section-header">
-            <h2 className="section-title">Recently added albums</h2>
-          </div>
-          <div className="card-grid">
-            {albums.map((alb) => {
-              const artist = getArtist(alb.artistId);
-              const albTracks = tracks
-                .filter((t) => t.albumId === alb.id)
-                .map((t) => t.id);
-              return (
-                <button
-                  key={alb.id}
-                  className="media-card"
-                  onClick={() => navigate(`/album/${alb.id}`)}
-                >
-                  <div className="cover-wrap">
-                    <CoverTile
-                      id={alb.id}
-                      label={alb.title}
-                      coverUrl={alb.coverUrl}
-                      size="100%"
+      <div className="section-header">
+        <h2 className="section-title">Your albums</h2>
+        <button
+          className="btn-secondary"
+          onClick={() => setCreateKind('album')}
+        >
+          <Plus size={14} />
+          <span>New album</span>
+        </button>
+      </div>
+      {albums.length === 0 ? (
+        <p style={{ color: '#727272', fontSize: 13 }}>
+          No albums yet. Click &ldquo;New album&rdquo; to build one and pick which songs belong in it.
+        </p>
+      ) : (
+        <div className="card-grid">
+          {albums.map((alb) => {
+            const artist = getArtist(alb.artistId);
+            const albTracks = tracks
+              .filter((t) => t.albumId === alb.id)
+              .map((t) => t.id);
+            return (
+              <button
+                key={alb.id}
+                className="media-card"
+                onClick={() => navigate(`/album/${alb.id}`)}
+              >
+                <div className="cover-wrap">
+                  <CoverTile
+                    id={alb.id}
+                    label={alb.title}
+                    coverUrl={alb.coverUrl}
+                    size="100%"
+                  />
+                  <span
+                    className="media-card-play"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (albTracks[0]) {
+                        playTrack(albTracks[0], albTracks, alb.title);
+                      }
+                    }}
+                  >
+                    <Play
+                      size={18}
+                      fill="#0b0e14"
+                      color="#0b0e14"
+                      style={{ marginLeft: 2 }}
                     />
-                    <span
-                      className="media-card-play"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (albTracks[0]) {
-                          playTrack(albTracks[0], albTracks, alb.title);
-                        }
-                      }}
-                    >
-                      <Play
-                        size={18}
-                        fill="#0b0e14"
-                        color="#0b0e14"
-                        style={{ marginLeft: 2 }}
-                      />
-                    </span>
-                  </div>
-                  <span className="media-card-title">{alb.title}</span>
-                  <span className="media-card-sub">
-                    {alb.year > 0 ? `${alb.year} · ` : ''}
-                    {artist?.name ?? 'Unknown'}
                   </span>
-                </button>
-              );
-            })}
-          </div>
-        </>
+                </div>
+                <span className="media-card-title">{alb.title}</span>
+                <span className="media-card-sub">
+                  {alb.year > 0 ? `${alb.year} · ` : ''}
+                  {artist?.name ?? 'Unknown'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       )}
 
-      {artists.length > 0 && (
-        <>
-          <div className="section-header">
-            <h2 className="section-title">Your artists</h2>
-          </div>
-          <div className="card-grid">
-            {artists.map((artist) => {
-              const artTracks = tracks
-                .filter((t) => t.artistId === artist.id)
-                .map((t) => t.id);
-              return (
-                <button
-                  key={artist.id}
-                  className="media-card"
-                  onClick={() => navigate(`/artist/${artist.id}`)}
-                >
-                  <div className="cover-wrap">
-                    <CoverTile
-                      id={artist.id}
-                      label={artist.name}
-                      coverUrl={artist.imageUrl}
-                      size="100%"
-                      round
-                    />
-                    <span
-                      className="media-card-play"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (artTracks[0]) {
-                          playTrack(artTracks[0], artTracks, artist.name);
-                        }
-                      }}
-                    >
-                      <Play
-                        size={18}
-                        fill="#0b0e14"
-                        color="#0b0e14"
-                        style={{ marginLeft: 2 }}
-                      />
-                    </span>
-                  </div>
-                  <span className="media-card-title">{artist.name}</span>
-                  <span className="media-card-sub">{artist.monthlyLabel}</span>
-                </button>
-              );
-            })}
-          </div>
-        </>
+      {createKind && (
+        <CreateCollectionModal
+          initialKind={createKind}
+          onClose={() => setCreateKind(null)}
+          onCreated={(kind, id) => navigate(`/${kind}/${id}`)}
+        />
       )}
     </div>
   );

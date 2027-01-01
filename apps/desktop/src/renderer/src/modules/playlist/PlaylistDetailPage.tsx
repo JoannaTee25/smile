@@ -1,18 +1,21 @@
+import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Heart, Play, Shuffle, Trash2 } from 'lucide-react';
+import { Heart, Play, Plus, Shuffle, Trash2 } from 'lucide-react';
 import { coverColors, hexToRgba } from '@smile/shared';
 import { useMusic } from '../music/MusicContext';
 import { usePlaylists } from './PlaylistContext';
 import { usePlayer } from '../player/PlayerContext';
 import { CoverTile } from '../music/CoverTile';
 import { TrackTable } from '../music/TrackTable';
+import { SongPickerModal } from '../music/SongPickerModal';
 
 export function PlaylistDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { getTrack } = useMusic();
-  const { playlists, deletePlaylist } = usePlaylists();
+  const { playlists, deletePlaylist, addTracksToPlaylist } = usePlaylists();
   const { playTrack, toggleShuffle, shuffle } = usePlayer();
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const playlist = playlists.find((p) => p.id === id);
   if (!playlist) return <div className="page-pad">Playlist not found.</div>;
@@ -76,16 +79,25 @@ export function PlaylistDetailPage() {
           <Shuffle size={22} color={shuffle ? '#38BDF8' : '#B3B3B3'} />
         </button>
         {!isLikedCover ? (
-          <button
-            className="btn-danger"
-            onClick={async () => {
-              await deletePlaylist(playlist.id);
-              navigate('/');
-            }}
-          >
-            <Trash2 size={14} />
-            <span>Delete playlist</span>
-          </button>
+          <>
+            <button
+              className="btn-secondary"
+              onClick={() => setPickerOpen(true)}
+            >
+              <Plus size={15} />
+              <span>Add songs</span>
+            </button>
+            <button
+              className="btn-danger"
+              onClick={async () => {
+                await deletePlaylist(playlist.id);
+                navigate('/');
+              }}
+            >
+              <Trash2 size={14} />
+              <span>Delete playlist</span>
+            </button>
+          </>
         ) : (
           <button className="icon-btn" title="Favorite">
             <Heart size={22} color="#38BDF8" fill="#38BDF8" />
@@ -98,7 +110,7 @@ export function PlaylistDetailPage() {
           <p style={{ color: '#B3B3B3', marginTop: 12 }}>
             {isLikedCover
               ? 'Songs you tap the heart on will appear here.'
-              : 'This playlist is empty. Click the playlist icon on any song to add it here.'}
+              : 'This playlist is empty. Click "Add songs" to manually choose songs from your library.'}
           </p>
         ) : (
           <TrackTable
@@ -109,6 +121,16 @@ export function PlaylistDetailPage() {
           />
         )}
       </div>
+
+      {pickerOpen && !isLikedCover && (
+        <SongPickerModal
+          title={`Add songs to "${playlist.name}"`}
+          saveLabel="Save to playlist"
+          existingTrackIds={new Set(playlist.trackIds)}
+          onSave={(ids) => addTracksToPlaylist(playlist.id, ids)}
+          onClose={() => setPickerOpen(false)}
+        />
+      )}
     </div>
   );
 }

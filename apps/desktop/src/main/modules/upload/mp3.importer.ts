@@ -170,8 +170,6 @@ export async function processMp3Files(
 
       const title = common.title?.trim() || cleanTitleFromPath(filePath);
       const artist = common.artist?.trim() || '';
-      const album = common.album?.trim() || 'Singles';
-      const albumArtist = common.albumArtist?.trim() || artist;
       const trackNo = common.trackNumber ?? 1;
       const discNo = common.discNumber ?? 1;
       const year = common.year ?? new Date().getFullYear();
@@ -191,7 +189,7 @@ export async function processMp3Files(
           error: 'Missing artist',
           title,
           artist: '',
-          album,
+          album: '',
           albumArtist: '',
           trackNo: String(trackNo),
           discNo: String(discNo),
@@ -218,8 +216,6 @@ export async function processMp3Files(
           id: trackId,
           title,
           artist,
-          album,
-          albumArtist,
           trackNo,
           discNo,
           durationMs,
@@ -247,8 +243,8 @@ export async function processMp3Files(
         progress: 100,
         title,
         artist,
-        album,
-        albumArtist,
+        album: '',
+        albumArtist: '',
         trackNo: String(trackNo),
         discNo: String(discNo),
         year: String(year),
@@ -341,8 +337,6 @@ export async function commitStagedUpload(
   fs.copyFileSync(payload.sourcePath, destPath);
 
   const title = payload.title.trim() || cleanTitleFromPath(payload.sourcePath);
-  const album = payload.album.trim() || 'Singles';
-  const albumArtist = payload.albumArtist.trim() || artist;
   const trackNo = payload.trackNo > 0 ? Math.round(payload.trackNo) : 1;
   const discNo = payload.discNo > 0 ? Math.round(payload.discNo) : 1;
   const year = payload.year > 0 ? Math.round(payload.year) : new Date().getFullYear();
@@ -353,8 +347,6 @@ export async function commitStagedUpload(
       id: trackId,
       title,
       artist,
-      album,
-      albumArtist,
       trackNo,
       discNo,
       durationMs,
@@ -382,8 +374,8 @@ export async function commitStagedUpload(
     progress: 100,
     title,
     artist,
-    album,
-    albumArtist,
+    album: '',
+    albumArtist: '',
     trackNo: String(trackNo),
     discNo: String(discNo),
     year: String(year),

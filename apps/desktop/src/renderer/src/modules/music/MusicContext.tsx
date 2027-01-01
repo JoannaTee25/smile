@@ -9,6 +9,7 @@ import React, {
 import type {
   Album,
   Artist,
+  CreateAlbumInput,
   LibrarySnapshot,
   Playlist,
   Track,
@@ -34,6 +35,10 @@ interface MusicContextValue {
     trackIds: string[],
     patch: TrackMetadataPatch
   ) => Promise<void>;
+  createAlbum: (input: CreateAlbumInput) => Promise<Album | null>;
+  deleteAlbum: (albumId: string) => Promise<void>;
+  addTracksToAlbum: (albumId: string, trackIds: string[]) => Promise<void>;
+  removeTrackFromAlbum: (trackId: string) => Promise<void>;
   pickCoverImage: () => Promise<string | null>;
 }
 
@@ -122,6 +127,43 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     return window.smile.pickCoverImage();
   }, []);
 
+  const createAlbum = useCallback(
+    async (input: CreateAlbumInput): Promise<Album | null> => {
+      if (!window.smile) return null;
+      const res = await window.smile.createAlbum(input);
+      applySnapshot(res.snapshot);
+      return res.album;
+    },
+    [applySnapshot]
+  );
+
+  const deleteAlbum = useCallback(
+    async (albumId: string) => {
+      if (!window.smile) return;
+      const next = await window.smile.deleteAlbum(albumId);
+      applySnapshot(next);
+    },
+    [applySnapshot]
+  );
+
+  const addTracksToAlbum = useCallback(
+    async (albumId: string, trackIds: string[]) => {
+      if (!window.smile || trackIds.length === 0) return;
+      const next = await window.smile.addTracksToAlbum(albumId, trackIds);
+      applySnapshot(next);
+    },
+    [applySnapshot]
+  );
+
+  const removeTrackFromAlbum = useCallback(
+    async (trackId: string) => {
+      if (!window.smile) return;
+      const next = await window.smile.removeTrackFromAlbum(trackId);
+      applySnapshot(next);
+    },
+    [applySnapshot]
+  );
+
   return (
     <MusicContext.Provider
       value={{
@@ -140,6 +182,10 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         toggleLike,
         deleteTracks,
         updateTracksMetadata,
+        createAlbum,
+        deleteAlbum,
+        addTracksToAlbum,
+        removeTrackFromAlbum,
         pickCoverImage,
       }}
     >

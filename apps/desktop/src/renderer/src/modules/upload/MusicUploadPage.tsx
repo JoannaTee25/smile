@@ -91,7 +91,7 @@ export function MusicUploadPage() {
         <div>
           <h1 className="page-title">Upload Music</h1>
           <p style={{ color: '#B3B3B3', marginTop: 4 }}>
-            Owner-only MP3 importer. Reads ID3 tags &amp; embedded cover art, checks SHA-256 duplicates, and saves into your local SQLite library.
+            Owner-only MP3 importer. Files are saved as standalone songs — no album or playlist is auto-created.
           </p>
         </div>
         {uploadQueue.length > 0 && (
@@ -193,7 +193,11 @@ export function MusicUploadPage() {
                       }}
                     >
                       {item.artist || 'Missing artist'} ·{' '}
-                      {item.album || 'No album'}
+                      {item.status === 'uploaded'
+                        ? 'Saved as standalone song'
+                        : item.status === 'missing-meta'
+                        ? 'Fix artist to save as song'
+                        : item.fileName}
                     </div>
                   </div>
 
@@ -313,28 +317,6 @@ export function MusicUploadPage() {
                 placeholder="Required"
                 onChange={(e) =>
                   updateUploadItem(editingItem.id, { artist: e.target.value })
-                }
-              />
-            </label>
-            <label className="field-label">
-              Album
-              <input
-                className="field-input"
-                value={editingItem.album}
-                onChange={(e) =>
-                  updateUploadItem(editingItem.id, { album: e.target.value })
-                }
-              />
-            </label>
-            <label className="field-label">
-              Album artist
-              <input
-                className="field-input"
-                value={editingItem.albumArtist}
-                onChange={(e) =>
-                  updateUploadItem(editingItem.id, {
-                    albumArtist: e.target.value,
-                  })
                 }
               />
             </label>

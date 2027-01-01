@@ -16,8 +16,8 @@ export interface InsertImportedTrackInput {
   id: string;
   title: string;
   artist: string;
-  album: string;
-  albumArtist: string;
+  album?: string;
+  albumArtist?: string;
   trackNo: number;
   discNo: number;
   durationMs: number;
@@ -70,6 +70,7 @@ export class LibraryDatabase {
         cover_path TEXT,
         year INTEGER NOT NULL DEFAULT 0,
         genre TEXT NOT NULL DEFAULT '',
+        manual INTEGER NOT NULL DEFAULT 1,
         updated_at TEXT NOT NULL,
         deleted_at TEXT
       );
@@ -78,7 +79,7 @@ export class LibraryDatabase {
         id TEXT PRIMARY KEY,
         title TEXT NOT NULL,
         artist_id TEXT NOT NULL,
-        album_id TEXT NOT NULL,
+        album_id TEXT NOT NULL DEFAULT '',
         album_artist TEXT NOT NULL DEFAULT '',
         track_no INTEGER NOT NULL DEFAULT 1,
         disc_no INTEGER NOT NULL DEFAULT 1,
@@ -135,6 +136,39 @@ export class LibraryDatabase {
         last_synced_at TEXT
       );
     `);
+
+    // Migrate older databases created before albums became strictly manual:
+    // detach tracks from auto-created albums and soft-delete those auto-created albums.
+    const albumColumns = this.db
+      .prepare('PRAGMA table_info(albums)')
+      .all() as DbRow[];
+    const hasManualColumn = albumColumns.some(
+      (col) => String(col.name) === 'manual'
+    );
+
+    if (!hasManualColumn) {
+      const now = new Date().toISOString();
+      this.withTransaction(() => {
+        this.db.exec(
+          'ALTER TABLE albums ADD COLUMN manual INTEGER NOT NULL DEFAULT 0;'
+        );
+        this.db
+          .prepare(
+            `UPDATE tracks
+             SET album_id = '', album_artist = '', updated_at = ?
+             WHERE album_id IN (SELECT id FROM albums WHERE manual = 0)`
+          )
+          .run(now);
+        this.db
+          .prepare(
+            `UPDATE albums
+             SET deleted_at = ?, updated_at = ?
+             WHERE manual = 0 AND deleted_at IS NULL`
+          )
+          .run(now, now);
+        this.cleanupOrphans(now);
+      });
+    }
 
     const existingLiked = this.db
       .prepare('SELECT id FROM playlists WHERE id = ?')
@@ -231,80 +265,12 @@ export class LibraryDatabase {
     return id;
   }
 
-  private findOrCreateAlbum(
-    title: string,
-    artistId: string,
-    year: number,
-    genre: string,
-    coverFileName: string | null,
-    now: string
-  ): string {
-    const clean = title.trim() || 'Singles';
-    const existing = this.db
-      .prepare(
-        `SELECT id, cover_path, year, genre, deleted_at
-         FROM albums
-         WHERE LOWER(title) = LOWER(?) AND artist_id = ?
-         LIMIT 1`
-      )
-      .get(clean, artistId) as DbRow | undefined;
-
-    if (existing) {
-      const id = String(existing.id);
-      const nextCover = existing.cover_path
-        ? String(existing.cover_path)
-        : coverFileName;
-      const nextYear = Number(existing.year) > 0 ? Number(existing.year) : year;
-      const nextGenre =
-        typeof existing.genre === 'string' && existing.genre.trim()
-          ? existing.genre
-          : genre;
-
-      if (
-        existing.deleted_at ||
-        nextCover !== existing.cover_path ||
-        nextYear !== existing.year ||
-        nextGenre !== existing.genre
-      ) {
-        this.db
-          .prepare(
-            `UPDATE albums
-             SET title = ?, cover_path = ?, year = ?, genre = ?, deleted_at = NULL, updated_at = ?
-             WHERE id = ?`
-          )
-          .run(clean, nextCover ?? null, nextYear, nextGenre, now, id);
-      }
-      return id;
-    }
-
-    const id = `alb-${crypto.randomUUID()}`;
-    this.db
-      .prepare(
-        `INSERT INTO albums (id, title, artist_id, cover_path, year, genre, updated_at, deleted_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`
-      )
-      .run(id, clean, artistId, coverFileName ?? null, year, genre, now);
-    return id;
-  }
-
   insertImportedTrack(input: InsertImportedTrackInput): void {
     const now = new Date().toISOString();
     this.withTransaction(() => {
       const artistId = this.findOrCreateArtist(input.artist, now);
-      const albumArtist = input.albumArtist.trim() || input.artist.trim();
-      const albumArtistId =
-        albumArtist.toLowerCase() === input.artist.trim().toLowerCase()
-          ? artistId
-          : this.findOrCreateArtist(albumArtist, now);
-      const albumId = this.findOrCreateAlbum(
-        input.album,
-        albumArtistId,
-        input.year,
-        input.genre,
-        input.coverFileName,
-        now
-      );
 
+      // Save strictly as a standalone song: never auto-create albums or playlists on upload.
       this.db
         .prepare(
           `INSERT INTO tracks (
@@ -312,14 +278,12 @@ export class LibraryDatabase {
              track_no, disc_no, duration_ms, genre, year,
              file_path, file_size, sha256, cover_path,
              added_at, updated_at, deleted_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+           ) VALUES (?, ?, ?, '', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
         )
         .run(
           input.id,
           input.title.trim() || 'Untitled',
           artistId,
-          albumId,
-          albumArtist,
           input.trackNo || 1,
           input.discNo || 1,
           Math.max(0, Math.round(input.durationMs)),
@@ -335,6 +299,92 @@ export class LibraryDatabase {
     });
   }
 
+  createAlbum(input: {
+    title: string;
+    artist?: string;
+    year?: number;
+    genre?: string;
+    coverFileName?: string | null;
+  }): { album: Album; snapshot: LibrarySnapshot } {
+    const now = new Date().toISOString();
+    const cleanTitle = input.title.trim() || 'Untitled Album';
+    const artistName = input.artist?.trim() || 'Owner';
+    const id = `alb-${crypto.randomUUID()}`;
+
+    this.withTransaction(() => {
+      const artistId = this.findOrCreateArtist(artistName, now);
+      this.db
+        .prepare(
+          `INSERT INTO albums (id, title, artist_id, cover_path, year, genre, manual, updated_at, deleted_at)
+           VALUES (?, ?, ?, ?, ?, ?, 1, ?, NULL)`
+        )
+        .run(
+          id,
+          cleanTitle,
+          artistId,
+          input.coverFileName ?? null,
+          input.year && Number.isFinite(input.year) && input.year > 0
+            ? Math.round(input.year)
+            : 0,
+          input.genre?.trim() || '',
+          now
+        );
+    });
+
+    const snapshot = this.getSnapshot();
+    const album = snapshot.albums.find((a) => a.id === id)!;
+    return { album, snapshot };
+  }
+
+  deleteAlbum(albumId: string): LibrarySnapshot {
+    const now = new Date().toISOString();
+    this.withTransaction(() => {
+      this.db
+        .prepare('UPDATE albums SET deleted_at = ?, updated_at = ? WHERE id = ?')
+        .run(now, now, albumId);
+      // Detach songs so deleting an album never deletes your uploaded MP3 files.
+      this.db
+        .prepare(
+          "UPDATE tracks SET album_id = '', updated_at = ? WHERE album_id = ?"
+        )
+        .run(now, albumId);
+      this.cleanupOrphans(now);
+    });
+    return this.getSnapshot();
+  }
+
+  addTracksToAlbum(albumId: string, trackIds: string[]): LibrarySnapshot {
+    if (trackIds.length === 0) return this.getSnapshot();
+    const activeAlbum = this.db
+      .prepare(
+        'SELECT id FROM albums WHERE id = ? AND deleted_at IS NULL AND manual = 1 LIMIT 1'
+      )
+      .get(albumId) as DbRow | undefined;
+    if (!activeAlbum) return this.getSnapshot();
+
+    const now = new Date().toISOString();
+    this.withTransaction(() => {
+      const stmt = this.db.prepare(
+        'UPDATE tracks SET album_id = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL'
+      );
+      for (const trackId of trackIds) {
+        stmt.run(albumId, now, trackId);
+      }
+      this.db
+        .prepare('UPDATE albums SET updated_at = ? WHERE id = ?')
+        .run(now, albumId);
+    });
+    return this.getSnapshot();
+  }
+
+  removeTrackFromAlbum(trackId: string): LibrarySnapshot {
+    const now = new Date().toISOString();
+    this.db
+      .prepare("UPDATE tracks SET album_id = '', updated_at = ? WHERE id = ?")
+      .run(now, trackId);
+    return this.getSnapshot();
+  }
+
   updateTracksMetadata(
     trackIds: string[],
     patch: Omit<TrackMetadataPatch, 'coverImagePath'> & {
@@ -348,10 +398,9 @@ export class LibraryDatabase {
       for (const trackId of trackIds) {
         const row = this.db
           .prepare(
-            `SELECT t.*, a.name AS artist_name, alb.title AS album_title, alb.artist_id AS album_owner_id
+            `SELECT t.*, a.name AS artist_name
              FROM tracks t
              JOIN artists a ON a.id = t.artist_id
-             JOIN albums alb ON alb.id = t.album_id
              WHERE t.id = ? AND t.deleted_at IS NULL
              LIMIT 1`
           )
@@ -367,22 +416,16 @@ export class LibraryDatabase {
           patch.artist !== undefined && patch.artist.trim()
             ? patch.artist.trim()
             : String(row.artist_name);
-        const nextAlbumTitle =
-          patch.album !== undefined && patch.album.trim()
-            ? patch.album.trim()
-            : String(row.album_title);
-        const nextAlbumArtist =
-          patch.albumArtist !== undefined && patch.albumArtist.trim()
-            ? patch.albumArtist.trim()
-            : patch.artist !== undefined && patch.artist.trim()
-            ? patch.artist.trim()
-            : String(row.album_artist || nextArtistName);
         const nextTrackNo =
-          patch.trackNo !== undefined && Number.isFinite(patch.trackNo) && patch.trackNo > 0
+          patch.trackNo !== undefined &&
+          Number.isFinite(patch.trackNo) &&
+          patch.trackNo > 0
             ? Math.round(patch.trackNo)
             : Number(row.track_no);
         const nextDiscNo =
-          patch.discNo !== undefined && Number.isFinite(patch.discNo) && patch.discNo > 0
+          patch.discNo !== undefined &&
+          Number.isFinite(patch.discNo) &&
+          patch.discNo > 0
             ? Math.round(patch.discNo)
             : Number(row.disc_no);
         const nextYear =
@@ -401,33 +444,17 @@ export class LibraryDatabase {
             : null;
 
         const nextArtistId = this.findOrCreateArtist(nextArtistName, now);
-        const albumOwnerId =
-          nextAlbumArtist.toLowerCase() === nextArtistName.toLowerCase()
-            ? nextArtistId
-            : this.findOrCreateArtist(nextAlbumArtist, now);
-
-        const nextAlbumId = this.findOrCreateAlbum(
-          nextAlbumTitle,
-          albumOwnerId,
-          nextYear,
-          nextGenre,
-          nextCoverFile,
-          now
-        );
 
         this.db
           .prepare(
             `UPDATE tracks
-             SET title = ?, artist_id = ?, album_id = ?, album_artist = ?,
-                 track_no = ?, disc_no = ?, year = ?, genre = ?, cover_path = ?,
-                 updated_at = ?
+             SET title = ?, artist_id = ?, track_no = ?, disc_no = ?,
+                 year = ?, genre = ?, cover_path = ?, updated_at = ?
              WHERE id = ?`
           )
           .run(
             nextTitle,
             nextArtistId,
-            nextAlbumId,
-            nextAlbumArtist,
             nextTrackNo,
             nextDiscNo,
             nextYear,
@@ -436,12 +463,6 @@ export class LibraryDatabase {
             now,
             trackId
           );
-
-        if (patch.coverFileName) {
-          this.db
-            .prepare('UPDATE albums SET cover_path = ?, updated_at = ? WHERE id = ?')
-            .run(patch.coverFileName, now, nextAlbumId);
-        }
       }
 
       this.cleanupOrphans(now);
@@ -500,15 +521,7 @@ export class LibraryDatabase {
   }
 
   private cleanupOrphans(now: string): void {
-    this.db
-      .prepare(
-        `UPDATE albums
-         SET deleted_at = ?, updated_at = ?
-         WHERE deleted_at IS NULL
-           AND id NOT IN (SELECT DISTINCT album_id FROM tracks WHERE deleted_at IS NULL)`
-      )
-      .run(now, now);
-
+    // Never auto-delete manual albums — they persist even with 0 songs.
     this.db
       .prepare(
         `UPDATE artists
@@ -585,33 +598,55 @@ export class LibraryDatabase {
   }
 
   addTrackToPlaylist(playlistId: string, trackId: string): LibrarySnapshot {
-    if (playlistId === 'pl-liked') return this.toggleLike(trackId);
+    return this.addTracksToPlaylist(playlistId, [trackId]);
+  }
+
+  addTracksToPlaylist(playlistId: string, trackIds: string[]): LibrarySnapshot {
+    if (trackIds.length === 0) return this.getSnapshot();
+    if (playlistId === 'pl-liked') {
+      let snap = this.getSnapshot();
+      for (const trackId of trackIds) {
+        const existing = this.db
+          .prepare('SELECT liked FROM likes WHERE track_id = ?')
+          .get(trackId) as DbRow | undefined;
+        if (!existing || Number(existing.liked) !== 1) {
+          snap = this.toggleLike(trackId);
+        }
+      }
+      return snap;
+    }
+
     const now = new Date().toISOString();
-
-    const exists = this.db
-      .prepare(
-        'SELECT 1 FROM playlist_tracks WHERE playlist_id = ? AND track_id = ?'
-      )
-      .get(playlistId, trackId);
-
-    if (!exists) {
+    this.withTransaction(() => {
       const posRow = this.db
         .prepare(
           'SELECT COALESCE(MAX(position), -1) AS max_pos FROM playlist_tracks WHERE playlist_id = ?'
         )
         .get(playlistId) as DbRow | undefined;
-      const nextPos = Number(posRow?.max_pos ?? -1) + 1;
+      let nextPos = Number(posRow?.max_pos ?? -1) + 1;
 
-      this.db
-        .prepare(
-          `INSERT INTO playlist_tracks (playlist_id, track_id, position, updated_at)
-           VALUES (?, ?, ?, ?)`
-        )
-        .run(playlistId, trackId, nextPos, now);
-      this.db
-        .prepare('UPDATE playlists SET updated_at = ? WHERE id = ?')
-        .run(now, playlistId);
-    }
+      const checkStmt = this.db.prepare(
+        'SELECT 1 FROM playlist_tracks WHERE playlist_id = ? AND track_id = ?'
+      );
+      const insertStmt = this.db.prepare(
+        `INSERT INTO playlist_tracks (playlist_id, track_id, position, updated_at)
+         VALUES (?, ?, ?, ?)`
+      );
+
+      let addedAny = false;
+      for (const trackId of trackIds) {
+        if (!checkStmt.get(playlistId, trackId)) {
+          insertStmt.run(playlistId, trackId, nextPos++, now);
+          addedAny = true;
+        }
+      }
+
+      if (addedAny) {
+        this.db
+          .prepare('UPDATE playlists SET updated_at = ? WHERE id = ?')
+          .run(now, playlistId);
+      }
+    });
 
     return this.getSnapshot();
   }
@@ -643,7 +678,7 @@ export class LibraryDatabase {
         `SELECT t.*, COALESCE(l.liked, 0) AS is_liked, alb.cover_path AS album_cover_path
          FROM tracks t
          LEFT JOIN likes l ON l.track_id = t.id
-         LEFT JOIN albums alb ON alb.id = t.album_id
+         LEFT JOIN albums alb ON alb.id = t.album_id AND alb.deleted_at IS NULL
          WHERE t.deleted_at IS NULL
          ORDER BY t.added_at DESC, t.disc_no ASC, t.track_no ASC`
       )
@@ -665,7 +700,7 @@ export class LibraryDatabase {
         id: String(row.id),
         title: String(row.title),
         artistId,
-        albumId: String(row.album_id),
+        albumId: String(row.album_id ?? ''),
         albumArtist: String(row.album_artist ?? ''),
         trackNo: Number(row.track_no) || 1,
         discNo: Number(row.disc_no) || 1,
@@ -685,7 +720,7 @@ export class LibraryDatabase {
       .prepare(
         `SELECT id, title, artist_id, cover_path, year, genre
          FROM albums
-         WHERE deleted_at IS NULL
+         WHERE deleted_at IS NULL AND manual = 1
          ORDER BY updated_at DESC, title COLLATE NOCASE ASC`
       )
       .all() as DbRow[];

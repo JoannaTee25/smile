@@ -43,11 +43,17 @@ export interface BrowseCategory {
   colors: readonly [string, string];
 }
 
+export interface CreateAlbumInput {
+  title: string;
+  artist?: string;
+  year?: number;
+  genre?: string;
+  coverImagePath?: string;
+}
+
 export interface TrackMetadataPatch {
   title?: string;
   artist?: string;
-  album?: string;
-  albumArtist?: string;
   trackNo?: number;
   discNo?: number;
   year?: number;

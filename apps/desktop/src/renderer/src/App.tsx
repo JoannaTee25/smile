@@ -5,6 +5,7 @@ import { Sidebar } from '@renderer/modules/shell/Sidebar';
 import { TopBar } from '@renderer/modules/shell/TopBar';
 import { PlayerBar } from '@renderer/modules/player/PlayerBar';
 import { MusicHomePage } from '@renderer/modules/music/MusicHomePage';
+import { AllSongsPage } from '@renderer/modules/music/AllSongsPage';
 import { MusicSearchPage } from '@renderer/modules/music/MusicSearchPage';
 import { MusicDetailPage } from '@renderer/modules/music/MusicDetailPage';
 import { MusicManagePage } from '@renderer/modules/music/MusicManagePage';
@@ -24,6 +25,7 @@ function AppShell() {
         <div className="main-scroll">
           <Routes>
             <Route path="/" element={<MusicHomePage />} />
+            <Route path="/songs" element={<AllSongsPage />} />
             <Route
               path="/search"
               element={<MusicSearchPage query={query} onQueryChange={setQuery} />}

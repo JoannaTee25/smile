@@ -8,23 +8,21 @@ import {
   Library,
   Plus,
   Settings,
+  Music,
 } from 'lucide-react';
 import { useMusic } from '../music/MusicContext';
 import { usePlaylists } from '../playlist/PlaylistContext';
 import { CoverTile } from '../music/CoverTile';
+import { CreateCollectionModal } from '../music/CreateCollectionModal';
 
 type Filter = 'all' | 'playlists' | 'albums';
 
 export function Sidebar() {
-  const { albums, getArtist } = useMusic();
-  const { playlists, createPlaylist } = usePlaylists();
+  const { albums, tracks, getArtist } = useMusic();
+  const { playlists } = usePlaylists();
   const [filter, setFilter] = useState<Filter>('all');
+  const [showCreate, setShowCreate] = useState(false);
   const navigate = useNavigate();
-
-  const handleCreatePlaylist = async () => {
-    const pl = await createPlaylist(`My Playlist #${playlists.length}`);
-    if (pl) navigate(`/playlist/${pl.id}`);
-  };
 
   return (
     <aside className="sidebar">
@@ -84,8 +82,8 @@ export function Sidebar() {
           </div>
           <button
             className="icon-btn"
-            title="Create playlist"
-            onClick={() => void handleCreatePlaylist()}
+            title="Create playlist or album"
+            onClick={() => setShowCreate(true)}
           >
             <Plus size={18} />
           </button>
@@ -108,6 +106,29 @@ export function Sidebar() {
         </div>
 
         <div className="library-scroll">
+          <NavLink
+            to="/songs"
+            className={({ isActive }) => `lib-row${isActive ? ' active' : ''}`}
+          >
+            <div
+              className="cover-tile"
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: 6,
+                background: 'linear-gradient(135deg, #38BDF8, #A78BFA)',
+              }}
+            >
+              <Music size={19} color="#0b0e14" />
+            </div>
+            <div className="lib-row-text">
+              <span className="lib-row-title">All Songs</span>
+              <span className="lib-row-sub">
+                {tracks.length} uploaded song{tracks.length === 1 ? '' : 's'}
+              </span>
+            </div>
+          </NavLink>
+
           {(filter === 'all' || filter === 'playlists') &&
             playlists.map((pl) => (
               <NavLink
@@ -162,6 +183,14 @@ export function Sidebar() {
             })}
         </div>
       </div>
+
+      {showCreate && (
+        <CreateCollectionModal
+          initialKind={filter === 'albums' ? 'album' : 'playlist'}
+          onClose={() => setShowCreate(false)}
+          onCreated={(kind, id) => navigate(`/${kind}/${id}`)}
+        />
+      )}
     </aside>
   );
 }

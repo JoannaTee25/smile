@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  Disc3,
   HardDrive,
   Image,
   ImagePlus,
+  ListPlus,
   Pencil,
   QrCode,
   Smartphone,
@@ -12,30 +14,32 @@ import {
 } from 'lucide-react';
 import { type TrackMetadataPatch, formatFileSize, timeAgo } from '@smile/shared';
 import { useMusic } from './MusicContext';
+import { usePlaylists } from '../playlist/PlaylistContext';
 import { useSync } from '../sync/SyncContext';
 import { TrackTable } from './TrackTable';
 
 export function MusicManagePage() {
   const {
     tracks,
+    albums,
     totalBytes,
     getArtist,
-    getAlbum,
     deleteTracks,
     updateTracksMetadata,
+    addTracksToAlbum,
     pickCoverImage,
   } = useMusic();
+  const { playlists, addTracksToPlaylist } = usePlaylists();
   const { syncStatus, triggerSync } = useSync();
   const navigate = useNavigate();
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [bulkMenu, setBulkMenu] = useState<'playlist' | 'album' | null>(null);
 
   const [editTitle, setEditTitle] = useState('');
   const [editArtist, setEditArtist] = useState('');
-  const [editAlbum, setEditAlbum] = useState('');
-  const [editAlbumArtist, setEditAlbumArtist] = useState('');
   const [editTrackNo, setEditTrackNo] = useState('');
   const [editDiscNo, setEditDiscNo] = useState('');
   const [editYear, setEditYear] = useState('');
@@ -45,6 +49,7 @@ export function MusicManagePage() {
   );
 
   const isSingleEdit = selectedIds.size === 1;
+  const customPlaylists = playlists.filter((p) => !p.isSystem && p.id !== 'pl-liked');
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -61,6 +66,7 @@ export function MusicManagePage() {
   };
 
   const openEditModal = () => {
+    setBulkMenu(null);
     setEditCoverPath(undefined);
     if (selectedIds.size === 1) {
       const onlyId = Array.from(selectedIds)[0];
@@ -68,8 +74,6 @@ export function MusicManagePage() {
       if (!track) return;
       setEditTitle(track.title);
       setEditArtist(getArtist(track.artistId)?.name ?? '');
-      setEditAlbum(getAlbum(track.albumId)?.title ?? '');
-      setEditAlbumArtist(track.albumArtist ?? '');
       setEditTrackNo(String(track.trackNo));
       setEditDiscNo(String(track.discNo ?? 1));
       setEditYear(track.year > 0 ? String(track.year) : '');
@@ -77,8 +81,6 @@ export function MusicManagePage() {
     } else {
       setEditTitle('');
       setEditArtist('');
-      setEditAlbum('');
-      setEditAlbumArtist('');
       setEditTrackNo('');
       setEditDiscNo('');
       setEditYear('');
@@ -91,8 +93,6 @@ export function MusicManagePage() {
     const patch: TrackMetadataPatch = {};
     if (isSingleEdit && editTitle.trim()) patch.title = editTitle.trim();
     if (editArtist.trim()) patch.artist = editArtist.trim();
-    if (editAlbum.trim()) patch.album = editAlbum.trim();
-    if (editAlbumArtist.trim()) patch.albumArtist = editAlbumArtist.trim();
     if (isSingleEdit && editTrackNo.trim()) {
       const n = Number.parseInt(editTrackNo, 10);
       if (Number.isFinite(n) && n > 0) patch.trackNo = n;
@@ -114,6 +114,7 @@ export function MusicManagePage() {
   };
 
   const handleReplaceCoverBulk = async () => {
+    setBulkMenu(null);
     const imagePath = await pickCoverImage();
     if (!imagePath) return;
     await updateTracksMetadata(Array.from(selectedIds), {
@@ -179,9 +180,125 @@ export function MusicManagePage() {
       </div>
 
       {selectedIds.size > 0 && (
-        <div className="bulk-bar">
+        <div className="bulk-bar" style={{ position: 'relative' }}>
           <span style={{ fontWeight: 600 }}>{selectedIds.size} selected</span>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ position: 'relative' }}>
+              <button
+                className="btn-secondary"
+                onClick={() =>
+                  setBulkMenu(bulkMenu === 'playlist' ? null : 'playlist')
+                }
+              >
+                <ListPlus size={14} />
+                <span>Add to playlist</span>
+              </button>
+              {bulkMenu === 'playlist' && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    right: 0,
+                    top: 40,
+                    minWidth: 190,
+                    background: '#1f1f1f',
+                    border: '1px solid #2a2a2a',
+                    borderRadius: 8,
+                    padding: 6,
+                    zIndex: 50,
+                    boxShadow: '0 10px 28px rgba(0,0,0,0.55)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 2,
+                  }}
+                >
+                  {customPlaylists.length === 0 ? (
+                    <span style={{ color: '#727272', fontSize: 12, padding: '6px 8px' }}>
+                      No playlists yet — create one with + in Your Library.
+                    </span>
+                  ) : (
+                    customPlaylists.map((pl) => (
+                      <button
+                        key={pl.id}
+                        style={{
+                          textAlign: 'left',
+                          padding: '7px 10px',
+                          borderRadius: 6,
+                          fontSize: 13,
+                        }}
+                        onClick={async () => {
+                          await addTracksToPlaylist(
+                            pl.id,
+                            Array.from(selectedIds)
+                          );
+                          setBulkMenu(null);
+                        }}
+                      >
+                        {pl.name}
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div style={{ position: 'relative' }}>
+              <button
+                className="btn-secondary"
+                onClick={() =>
+                  setBulkMenu(bulkMenu === 'album' ? null : 'album')
+                }
+              >
+                <Disc3 size={14} />
+                <span>Add to album</span>
+              </button>
+              {bulkMenu === 'album' && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    right: 0,
+                    top: 40,
+                    minWidth: 190,
+                    background: '#1f1f1f',
+                    border: '1px solid #2a2a2a',
+                    borderRadius: 8,
+                    padding: 6,
+                    zIndex: 50,
+                    boxShadow: '0 10px 28px rgba(0,0,0,0.55)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 2,
+                  }}
+                >
+                  {albums.length === 0 ? (
+                    <span style={{ color: '#727272', fontSize: 12, padding: '6px 8px' }}>
+                      No albums yet — create one with + in Your Library.
+                    </span>
+                  ) : (
+                    albums.map((alb) => (
+                      <button
+                        key={alb.id}
+                        style={{
+                          textAlign: 'left',
+                          padding: '7px 10px',
+                          borderRadius: 6,
+                          fontSize: 13,
+                        }}
+                        onClick={async () => {
+                          await addTracksToAlbum(
+                            alb.id,
+                            Array.from(selectedIds)
+                          );
+                          setBulkMenu(null);
+                        }}
+                      >
+                        {alb.title}
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
             <button className="btn-secondary" onClick={openEditModal}>
               <Pencil size={14} />
               <span>Edit</span>
@@ -195,7 +312,10 @@ export function MusicManagePage() {
             </button>
             <button
               className="btn-danger"
-              onClick={() => setConfirmDelete(true)}
+              onClick={() => {
+                setBulkMenu(null);
+                setConfirmDelete(true);
+              }}
             >
               <Trash2 size={14} />
               <span>Delete</span>
@@ -297,24 +417,6 @@ export function MusicManagePage() {
                 placeholder={isSingleEdit ? '' : 'Leave blank to keep existing'}
                 value={editArtist}
                 onChange={(e) => setEditArtist(e.target.value)}
-              />
-            </label>
-            <label className="field-label">
-              Album
-              <input
-                className="field-input"
-                placeholder={isSingleEdit ? '' : 'Leave blank to keep existing'}
-                value={editAlbum}
-                onChange={(e) => setEditAlbum(e.target.value)}
-              />
-            </label>
-            <label className="field-label">
-              Album artist
-              <input
-                className="field-input"
-                placeholder={isSingleEdit ? '' : 'Leave blank to keep existing'}
-                value={editAlbumArtist}
-                onChange={(e) => setEditAlbumArtist(e.target.value)}
               />
             </label>
 

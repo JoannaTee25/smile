@@ -44,7 +44,7 @@ export function PlayerBar() {
         {currentTrack ? (
           <>
             <CoverTile
-              id={currentTrack.albumId}
+              id={currentTrack.albumId || currentTrack.id}
               label={album?.title ?? currentTrack.title}
               coverUrl={currentTrack.coverUrl ?? album?.coverUrl}
               size={52}

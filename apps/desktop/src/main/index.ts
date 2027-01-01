@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { join } from 'node:path';
 import type {
+  CreateAlbumInput,
   DesktopSettings,
   StagedUploadCommit,
   TrackMetadataPatch,
@@ -184,8 +185,35 @@ function registerIpcHandlers(): void {
     libraryDb.toggleLike(trackId)
   );
 
-  ipcMain.handle('playlist:create', (_event, name: string) =>
-    libraryDb.createPlaylist(name)
+  ipcMain.handle('music:createAlbum', (_event, input: CreateAlbumInput) => {
+    const coverFileName = input.coverImagePath
+      ? saveCoverFromFile(settingsStore.get().musicFolder, input.coverImagePath)
+      : null;
+    return libraryDb.createAlbum({
+      title: input.title,
+      artist: input.artist,
+      year: input.year,
+      genre: input.genre,
+      coverFileName,
+    });
+  });
+
+  ipcMain.handle('music:deleteAlbum', (_event, albumId: string) =>
+    libraryDb.deleteAlbum(albumId)
+  );
+
+  ipcMain.handle(
+    'music:addTracksToAlbum',
+    (_event, albumId: string, trackIds: string[]) =>
+      libraryDb.addTracksToAlbum(albumId, trackIds)
+  );
+
+  ipcMain.handle('music:removeTrackFromAlbum', (_event, trackId: string) =>
+    libraryDb.removeTrackFromAlbum(trackId)
+  );
+
+  ipcMain.handle('playlist:create', (_event, name: string, description?: string) =>
+    libraryDb.createPlaylist(name, description)
   );
 
   ipcMain.handle('playlist:delete', (_event, playlistId: string) =>
@@ -196,6 +224,12 @@ function registerIpcHandlers(): void {
     'playlist:addTrack',
     (_event, playlistId: string, trackId: string) =>
       libraryDb.addTrackToPlaylist(playlistId, trackId)
+  );
+
+  ipcMain.handle(
+    'playlist:addTracks',
+    (_event, playlistId: string, trackIds: string[]) =>
+      libraryDb.addTracksToPlaylist(playlistId, trackIds)
   );
 
   ipcMain.handle(

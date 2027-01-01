@@ -1,4 +1,6 @@
 import type {
+  Album,
+  CreateAlbumInput,
   DesktopSettings,
   LibrarySnapshot,
   Playlist,
@@ -32,13 +34,27 @@ export interface SmileApi {
   ) => Promise<LibrarySnapshot>;
   deleteTracks: (trackIds: string[]) => Promise<LibrarySnapshot>;
   toggleLike: (trackId: string) => Promise<LibrarySnapshot>;
+  createAlbum: (
+    input: CreateAlbumInput
+  ) => Promise<{ album: Album; snapshot: LibrarySnapshot }>;
+  deleteAlbum: (albumId: string) => Promise<LibrarySnapshot>;
+  addTracksToAlbum: (
+    albumId: string,
+    trackIds: string[]
+  ) => Promise<LibrarySnapshot>;
+  removeTrackFromAlbum: (trackId: string) => Promise<LibrarySnapshot>;
   createPlaylist: (
-    name: string
+    name: string,
+    description?: string
   ) => Promise<{ playlist: Playlist; snapshot: LibrarySnapshot }>;
   deletePlaylist: (playlistId: string) => Promise<LibrarySnapshot>;
   addTrackToPlaylist: (
     playlistId: string,
     trackId: string
+  ) => Promise<LibrarySnapshot>;
+  addTracksToPlaylist: (
+    playlistId: string,
+    trackIds: string[]
   ) => Promise<LibrarySnapshot>;
   removeTrackFromPlaylist: (
     playlistId: string,

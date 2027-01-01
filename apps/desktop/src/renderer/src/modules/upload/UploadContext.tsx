@@ -133,8 +133,6 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
       await updateTracksMetadata([target.trackId], {
         title: target.title,
         artist: target.artist,
-        album: target.album,
-        albumArtist: target.albumArtist,
         trackNo: Number.parseInt(target.trackNo, 10) || undefined,
         discNo: Number.parseInt(target.discNo, 10) || undefined,
         year: Number.parseInt(target.year, 10) || undefined,

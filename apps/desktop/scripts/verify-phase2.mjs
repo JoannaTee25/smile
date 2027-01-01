@@ -65,7 +65,6 @@ function buildSyntheticMp3(tags, includeCover = false) {
     encodeSyncsafe(body.length),
   ]);
 
-  // MPEG-1 Layer III, 128 kbps, 44.1 kHz, Joint Stereo (417 bytes per frame, ~26.1 ms)
   const audioFrames = [];
   for (let i = 0; i < 40; i++) {
     const frame = Buffer.alloc(417);
@@ -93,7 +92,7 @@ async function run() {
     {
       TIT2: 'Sky Postcard',
       TPE1: 'Mina Harbor',
-      TALB: 'Postcards',
+      TALB: 'Should Not Auto-Create',
       TRCK: '1',
       TYER: '2026',
       TCON: 'Indie Pop',
@@ -110,30 +109,34 @@ async function run() {
 
   const db = new LibraryDatabase(libraryDir);
   try {
-    // 1. Process all 4 files
+    // 1. Process all 4 files — verify NO auto-created albums or custom playlists!
     const items = await processMp3Files(
       [badTextPath, song1Path, song1DupPath, missingArtistPath],
       db,
       libraryDir
     );
     assert.equal(items.length, 4);
-
     assert.equal(items[0].status, 'invalid', 'non-mp3 should be invalid');
     assert.equal(items[1].status, 'uploaded', 'song1.mp3 should import');
     assert.equal(items[2].status, 'duplicate', 'copy should be skipped as duplicate');
     assert.equal(items[3].status, 'missing-meta', 'missing artist should stage');
 
-    // Check extracted files & DB snapshot
     const track1Id = items[1].trackId;
     assert.ok(track1Id, 'uploaded item should carry trackId');
     assert.ok(
       fs.existsSync(path.join(libraryDir, 'tracks', `${track1Id}.mp3`)),
       'mp3 should be copied into tracks/'
     );
+
     const snap1 = db.getSnapshot();
     assert.equal(snap1.tracks.length, 1);
-    assert.equal(snap1.albums.length, 1);
-    assert.equal(snap1.artists.length, 1);
+    assert.equal(snap1.albums.length, 0, 'uploading MP3 must NOT auto-create albums');
+    assert.equal(
+      snap1.playlists.filter((p) => !p.isSystem).length,
+      0,
+      'uploading MP3 must NOT auto-create playlists'
+    );
+    assert.equal(snap1.tracks[0].albumId, '', 'uploaded track starts as standalone song');
     assert.equal(snap1.tracks[0].title, 'Sky Postcard');
     assert.equal(snap1.tracks[0].genre, 'Indie Pop');
     assert.equal(snap1.tracks[0].year, 2026);
@@ -143,21 +146,16 @@ async function run() {
       snap1.tracks[0].coverUrl?.startsWith('smile-media://cover/'),
       'embedded cover should be extracted'
     );
-    assert.ok(items[1].coverFileName?.endsWith('.png'), 'png cover expected');
-    assert.ok(
-      fs.existsSync(path.join(libraryDir, 'covers', items[1].coverFileName)),
-      'cover file should exist on disk'
-    );
 
-    // 2. Commit staged missing-artist upload
+    // 2. Commit staged missing-artist upload (still standalone song)
     const staged = items[3];
     const committed = await commitStagedUpload(
       {
         sourcePath: staged.sourcePath,
         title: 'Voice Memo Fixed',
         artist: 'Theo Park',
-        album: 'Demos',
-        albumArtist: 'Theo Park',
+        album: '',
+        albumArtist: '',
         trackNo: 1,
         discNo: 1,
         year: 2026,
@@ -168,59 +166,96 @@ async function run() {
       libraryDir
     );
     assert.equal(committed.status, 'uploaded');
+    const track2Id = committed.trackId;
     const snap2 = db.getSnapshot();
     assert.equal(snap2.tracks.length, 2);
+    assert.equal(snap2.albums.length, 0, 'committing staged song must NOT auto-create albums');
     assert.equal(snap2.artists.length, 2);
 
-    // 3. Likes & playlists persistence
-    const afterLike = db.toggleLike(track1Id);
-    const likedPl = afterLike.playlists.find((p) => p.id === 'pl-liked');
-    assert.ok(likedPl?.trackIds.includes(track1Id), 'track should be in Liked Songs');
+    // 3. Manual album creation, persistence while empty, add/remove song, delete album keeps songs
+    const { album: manualAlbum, snapshot: afterAlbumCreate } = db.createAlbum({
+      title: 'My Manual Album',
+      artist: 'Mina Harbor',
+      year: 2027,
+      genre: 'Indie Pop',
+    });
+    assert.equal(afterAlbumCreate.albums.length, 1);
 
-    const { playlist: customPl } = db.createPlaylist('Study Mix');
-    const afterAdd = db.addTrackToPlaylist(customPl.id, track1Id);
+    const afterAddToAlbum = db.addTracksToAlbum(manualAlbum.id, [track1Id]);
+    assert.equal(
+      afterAddToAlbum.tracks.find((t) => t.id === track1Id)?.albumId,
+      manualAlbum.id
+    );
+
+    const afterRemoveFromAlbum = db.removeTrackFromAlbum(track1Id);
+    assert.equal(
+      afterRemoveFromAlbum.tracks.find((t) => t.id === track1Id)?.albumId,
+      ''
+    );
+    assert.equal(
+      afterRemoveFromAlbum.albums.length,
+      1,
+      'empty manual album must persist'
+    );
+
+    // Re-add then delete album — song must remain intact!
+    db.addTracksToAlbum(manualAlbum.id, [track1Id]);
+    const afterDeleteAlbum = db.deleteAlbum(manualAlbum.id);
+    assert.equal(afterDeleteAlbum.albums.length, 0);
+    assert.equal(
+      afterDeleteAlbum.tracks.length,
+      2,
+      'deleting an album must NOT delete songs'
+    );
+    assert.equal(
+      afterDeleteAlbum.tracks.find((t) => t.id === track1Id)?.albumId,
+      ''
+    );
+
+    // 4. Likes & manual batch playlist save
+    const afterLike = db.toggleLike(track1Id);
     assert.ok(
-      afterAdd.playlists.find((p) => p.id === customPl.id)?.trackIds.includes(track1Id),
-      'track should be added to custom playlist'
+      afterLike.playlists.find((p) => p.id === 'pl-liked')?.trackIds.includes(track1Id)
+    );
+
+    const { playlist: customPl } = db.createPlaylist('Roadtrip');
+    const afterBatchAdd = db.addTracksToPlaylist(customPl.id, [track1Id, track2Id]);
+    assert.deepEqual(
+      afterBatchAdd.playlists.find((p) => p.id === customPl.id)?.trackIds,
+      [track1Id, track2Id]
     );
     const afterRemove = db.removeTrackFromPlaylist(customPl.id, track1Id);
-    assert.equal(
-      afterRemove.playlists.find((p) => p.id === customPl.id)?.trackIds.length,
-      0,
-      'track should be removed from custom playlist'
+    assert.deepEqual(
+      afterRemove.playlists.find((p) => p.id === customPl.id)?.trackIds,
+      [track2Id]
     );
 
-    // 4. Metadata edit + orphan cleanup
+    // 5. Metadata edit + orphan artist cleanup (never creates albums)
     const afterEdit = db.updateTracksMetadata([track1Id], {
       artist: 'Velvet Lantern',
-      album: 'New Horizon',
       genre: 'Synthwave',
     });
     const editedTrack = afterEdit.tracks.find((t) => t.id === track1Id);
     assert.equal(editedTrack?.genre, 'Synthwave');
+    assert.equal(afterEdit.albums.length, 0);
     assert.ok(
       !afterEdit.artists.some((a) => a.name === 'Mina Harbor'),
       'orphaned artist Mina Harbor should be soft-deleted'
     );
-    assert.ok(
-      !afterEdit.albums.some((a) => a.title === 'Postcards'),
-      'orphaned album Postcards should be soft-deleted'
-    );
 
-    // 5. Soft delete + physical file removal + tombstone + re-import
+    // 6. Soft delete + physical file removal + tombstone + re-import
     const track1AudioPath = path.join(libraryDir, 'tracks', `${track1Id}.mp3`);
     assert.ok(fs.existsSync(track1AudioPath));
     const afterDelete = db.deleteTracks([track1Id]);
     assert.equal(afterDelete.tracks.length, 1);
-    assert.ok(!fs.existsSync(track1AudioPath), 'physical mp3 should be deleted');
-    const tombstone = db.getRawTrackTombstone(track1Id);
-    assert.ok(tombstone?.deletedAt, 'deleted_at tombstone should be recorded');
+    assert.ok(!fs.existsSync(track1AudioPath));
+    assert.ok(db.getRawTrackTombstone(track1Id)?.deletedAt);
 
     const reimported = await processMp3Files([song1Path], db, libraryDir);
-    assert.equal(reimported[0].status, 'uploaded', 'deleted track can be re-imported');
+    assert.equal(reimported[0].status, 'uploaded');
     assert.equal(db.getSnapshot().tracks.length, 2);
 
-    // 6. Byte-range parsing
+    // 7. Byte-range parsing
     assert.deepEqual(parseByteRange(null, 1000), {
       start: 0,
       end: 999,
@@ -243,7 +278,7 @@ async function run() {
     });
     assert.equal(parseByteRange('bytes=2000-3000', 1000), null);
 
-    console.log('PASS: All Phase 2 integration checks succeeded!');
+    console.log('PASS: All standalone-song, manual album/playlist, and Phase 2 checks succeeded!');
   } finally {
     db.close();
     fs.rmSync(tempRoot, { recursive: true, force: true });

@@ -4,9 +4,10 @@ import { useMusic } from '../music/MusicContext';
 
 interface PlaylistContextValue {
   playlists: Playlist[];
-  createPlaylist: (name: string) => Promise<Playlist | null>;
+  createPlaylist: (name: string, description?: string) => Promise<Playlist | null>;
   deletePlaylist: (playlistId: string) => Promise<void>;
   addTrackToPlaylist: (playlistId: string, trackId: string) => Promise<void>;
+  addTracksToPlaylist: (playlistId: string, trackIds: string[]) => Promise<void>;
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;
 }
 
@@ -16,9 +17,9 @@ export function PlaylistProvider({ children }: { children: React.ReactNode }) {
   const { playlists, applySnapshot } = useMusic();
 
   const createPlaylist = useCallback(
-    async (name: string): Promise<Playlist | null> => {
+    async (name: string, description?: string): Promise<Playlist | null> => {
       if (!window.smile) return null;
-      const res = await window.smile.createPlaylist(name);
+      const res = await window.smile.createPlaylist(name, description);
       applySnapshot(res.snapshot);
       return res.playlist;
     },
@@ -43,6 +44,18 @@ export function PlaylistProvider({ children }: { children: React.ReactNode }) {
     [applySnapshot]
   );
 
+  const addTracksToPlaylist = useCallback(
+    async (playlistId: string, trackIds: string[]) => {
+      if (!window.smile || trackIds.length === 0) return;
+      const snapshot = await window.smile.addTracksToPlaylist(
+        playlistId,
+        trackIds
+      );
+      applySnapshot(snapshot);
+    },
+    [applySnapshot]
+  );
+
   const removeTrackFromPlaylist = useCallback(
     async (playlistId: string, trackId: string) => {
       if (!window.smile) return;
@@ -62,6 +75,7 @@ export function PlaylistProvider({ children }: { children: React.ReactNode }) {
         createPlaylist,
         deletePlaylist,
         addTrackToPlaylist,
+        addTracksToPlaylist,
         removeTrackFromPlaylist,
       }}
     >

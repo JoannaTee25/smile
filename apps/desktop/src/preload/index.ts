@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
+  CreateAlbumInput,
   DesktopSettings,
   StagedUploadCommit,
   TrackMetadataPatch,
@@ -34,11 +35,23 @@ const smileApi = {
   toggleLike: (trackId: string) =>
     ipcRenderer.invoke('music:toggleLike', trackId),
 
-  createPlaylist: (name: string) => ipcRenderer.invoke('playlist:create', name),
+  createAlbum: (input: CreateAlbumInput) =>
+    ipcRenderer.invoke('music:createAlbum', input),
+  deleteAlbum: (albumId: string) =>
+    ipcRenderer.invoke('music:deleteAlbum', albumId),
+  addTracksToAlbum: (albumId: string, trackIds: string[]) =>
+    ipcRenderer.invoke('music:addTracksToAlbum', albumId, trackIds),
+  removeTrackFromAlbum: (trackId: string) =>
+    ipcRenderer.invoke('music:removeTrackFromAlbum', trackId),
+
+  createPlaylist: (name: string, description?: string) =>
+    ipcRenderer.invoke('playlist:create', name, description),
   deletePlaylist: (playlistId: string) =>
     ipcRenderer.invoke('playlist:delete', playlistId),
   addTrackToPlaylist: (playlistId: string, trackId: string) =>
     ipcRenderer.invoke('playlist:addTrack', playlistId, trackId),
+  addTracksToPlaylist: (playlistId: string, trackIds: string[]) =>
+    ipcRenderer.invoke('playlist:addTracks', playlistId, trackIds),
   removeTrackFromPlaylist: (playlistId: string, trackId: string) =>
     ipcRenderer.invoke('playlist:removeTrack', playlistId, trackId),
 
