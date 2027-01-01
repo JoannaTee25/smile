@@ -28,6 +28,7 @@ export function NowPlayingScreen() {
     sourceLabel,
     isPlaying,
     progressMs,
+    durationMs,
     shuffle,
     repeat,
     togglePlay,
@@ -49,16 +50,14 @@ export function NowPlayingScreen() {
 
   const album = getAlbum(currentTrack.albumId);
   const [c1, c2] = coverColors(currentTrack.albumId || currentTrack.id);
-  const ratio =
-    currentTrack.durationMs > 0
-      ? Math.min(1, progressMs / currentTrack.durationMs)
-      : 0;
-  const remaining = Math.max(0, currentTrack.durationMs - progressMs);
+  const totalMs = durationMs > 0 ? durationMs : currentTrack.durationMs;
+  const ratio = totalMs > 0 ? Math.min(1, progressMs / totalMs) : 0;
+  const remaining = Math.max(0, totalMs - progressMs);
 
   const handleScrub = (e: GestureResponderEvent) => {
     const barWidth = width - 48;
     const x = Math.max(0, Math.min(barWidth, e.nativeEvent.locationX));
-    seek((x / barWidth) * currentTrack.durationMs);
+    seek((x / barWidth) * totalMs);
   };
 
   return (

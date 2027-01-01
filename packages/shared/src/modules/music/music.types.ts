@@ -5,6 +5,7 @@ export interface Artist {
   name: string;
   monthlyLabel: string;
   imageUrl?: string | null;
+  imageFileName?: string | null;
 }
 
 export interface Album {
@@ -14,6 +15,7 @@ export interface Album {
   year: number;
   genre: string;
   coverUrl?: string | null;
+  coverFileName?: string | null;
 }
 
 export interface Track {
@@ -33,6 +35,7 @@ export interface Track {
   fileSizeBytes?: number;
   sha256?: string;
   coverUrl?: string | null;
+  coverFileName?: string | null;
 }
 
 export interface BrowseCategory {

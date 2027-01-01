@@ -12,14 +12,16 @@ import {
   parsePairingUrl,
 } from '@smile/shared';
 import { useMusic } from '../music/MusicContext';
+import {
+  type PersistedSession,
+  loadPersistedSession,
+  loadSyncMeta,
+  savePersistedSession,
+  saveSyncMeta,
+} from '../music/mobileDb';
 import { usePlaylists } from '../playlist/PlaylistContext';
 
-interface PairedSession {
-  host: string;
-  port: number;
-  token: string;
-  laptopName: string;
-}
+export type PairedSession = PersistedSession;
 
 interface PairParams {
   pairingUrl?: string;
@@ -41,18 +43,57 @@ interface SyncContextValue {
 const SyncContext = createContext<SyncContextValue | null>(null);
 
 export function SyncProvider({ children }: { children: React.ReactNode }) {
-  const { getDirtyLikes, clearDirtyLikes, applySyncChanges } = useMusic();
+  const { setMediaAuth, getDirtyLikes, clearDirtyLikes, applySyncChanges } =
+    useMusic();
   const { getDirtyPlaylists, clearDirtyPlaylists, applySyncedPlaylists } =
     usePlaylists();
 
-  const [session, setSession] = useState<PairedSession | null>(null);
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>({
-    state: 'never-paired',
-    lastSyncedAt: null,
-    deviceName: 'Not paired',
+  const initialSessionRef = useRef<PairedSession | null | undefined>(undefined);
+  if (initialSessionRef.current === undefined) {
+    initialSessionRef.current = loadPersistedSession();
+  }
+  const initialMetaRef = useRef<ReturnType<typeof loadSyncMeta> | null>(null);
+  if (!initialMetaRef.current) {
+    initialMetaRef.current = loadSyncMeta();
+  }
+
+  const [session, setSession] = useState<PairedSession | null>(
+    () => initialSessionRef.current ?? null
+  );
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(() => {
+    const s = initialSessionRef.current;
+    const meta = initialMetaRef.current!;
+    if (s) {
+      return {
+        state: 'synced',
+        lastSyncedAt: meta.lastSyncedAt,
+        deviceName: s.laptopName,
+      };
+    }
+    return {
+      state: 'never-paired',
+      lastSyncedAt: null,
+      deviceName: 'Not paired',
+    };
   });
   const [pairError, setPairError] = useState<string | null>(null);
-  const sinceCursorRef = useRef<string | null>(null);
+  const sinceCursorRef = useRef<string | null>(
+    initialMetaRef.current.sinceCursor
+  );
+
+  const handleRevoked = useCallback(() => {
+    setSession(null);
+    sinceCursorRef.current = null;
+    savePersistedSession(null);
+    saveSyncMeta(null, null);
+    setMediaAuth(null);
+    setSyncStatus({
+      state: 'never-paired',
+      lastSyncedAt: null,
+      deviceName: 'Not paired',
+    });
+    setPairError('This phone was unpaired on the laptop.');
+  }, [setMediaAuth]);
 
   const runSync = useCallback(
     async (activeSession: PairedSession, forceFull = false) => {
@@ -62,6 +103,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         'Content-Type': 'application/json',
       };
 
+      setMediaAuth({ baseUrl, token: activeSession.token });
       setSyncStatus((prev) => ({
         ...prev,
         state: 'syncing',
@@ -79,14 +121,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
             body: JSON.stringify({ likes, playlists }),
           });
           if (pushRes.status === 401) {
-            setSession(null);
-            sinceCursorRef.current = null;
-            setSyncStatus({
-              state: 'never-paired',
-              lastSyncedAt: null,
-              deviceName: 'Not paired',
-            });
-            setPairError('This phone was unpaired on the laptop.');
+            handleRevoked();
             return;
           }
           if (!pushRes.ok) {
@@ -106,14 +141,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           headers: { Authorization: `Bearer ${activeSession.token}` },
         });
         if (changesRes.status === 401) {
-          setSession(null);
-          sinceCursorRef.current = null;
-          setSyncStatus({
-            state: 'never-paired',
-            lastSyncedAt: null,
-            deviceName: 'Not paired',
-          });
-          setPairError('This phone was unpaired on the laptop.');
+          handleRevoked();
           return;
         }
         if (!changesRes.ok) {
@@ -129,6 +157,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           changes.isFullSnapshot
         );
         sinceCursorRef.current = changes.serverTime;
+        saveSyncMeta(changes.serverTime, changes.serverTime);
 
         setPairError(null);
         setSyncStatus({
@@ -150,12 +179,14 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [
+      setMediaAuth,
       getDirtyLikes,
       getDirtyPlaylists,
       clearDirtyLikes,
       clearDirtyPlaylists,
       applySyncChanges,
       applySyncedPlaylists,
+      handleRevoked,
     ]
   );
 
@@ -170,7 +201,9 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       if (params.pairingUrl && params.pairingUrl.trim()) {
         const parsed = parsePairingUrl(params.pairingUrl);
         if (!parsed) {
-          setPairError('Invalid pairing link. Expected smile://pair?host=...&port=...&code=...');
+          setPairError(
+            'Invalid pairing link. Expected smile://pair?host=...&port=...&code=...'
+          );
           return false;
         }
         host = parsed.host;
@@ -179,7 +212,9 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (!host || !Number.isFinite(port) || port <= 0 || !code) {
-        setPairError('Enter a valid Laptop IP, Port, and one-time Pairing Code.');
+        setPairError(
+          'Enter a valid Laptop IP, Port, and one-time Pairing Code.'
+        );
         return false;
       }
 
@@ -210,17 +245,23 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           laptopName: data.laptopName || host,
         };
         setSession(nextSession);
+        savePersistedSession(nextSession);
         sinceCursorRef.current = null;
+        saveSyncMeta(null, null);
+        setMediaAuth({
+          baseUrl: `http://${nextSession.host}:${nextSession.port}`,
+          token: nextSession.token,
+        });
         clearDirtyLikes();
         clearDirtyPlaylists();
         await runSync(nextSession, true);
         return true;
       } catch (err) {
-        setSyncStatus({
-          state: 'never-paired',
-          lastSyncedAt: null,
-          deviceName: 'Not paired',
-        });
+        setSyncStatus((prev) => ({
+          state: session ? 'laptop-not-found' : 'never-paired',
+          lastSyncedAt: prev.lastSyncedAt,
+          deviceName: session ? session.laptopName : 'Not paired',
+        }));
         setPairError(
           err instanceof Error
             ? err.message
@@ -229,7 +270,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [clearDirtyLikes, clearDirtyPlaylists, runSync]
+    [clearDirtyLikes, clearDirtyPlaylists, runSync, setMediaAuth, session]
   );
 
   const syncNow = useCallback(async () => {
@@ -247,13 +288,16 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const unpair = useCallback(() => {
     setSession(null);
     sinceCursorRef.current = null;
+    savePersistedSession(null);
+    saveSyncMeta(null, null);
+    setMediaAuth(null);
     setPairError(null);
     setSyncStatus({
       state: 'never-paired',
       lastSyncedAt: null,
       deviceName: 'Not paired',
     });
-  }, []);
+  }, [setMediaAuth]);
 
   return (
     <SyncContext.Provider

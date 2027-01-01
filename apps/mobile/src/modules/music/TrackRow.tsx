@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { type Track, colors, formatDuration } from '@smile/shared';
 import { useMusic } from './MusicContext';
@@ -21,10 +21,11 @@ export function TrackRow({
   sourceLabel,
   showCover = true,
 }: TrackRowProps) {
-  const { getAlbum } = useMusic();
+  const { getAlbum, isTrackDownloading } = useMusic();
   const { currentTrack, playTrack, openActionSheet } = usePlayer();
   const album = getAlbum(track.albumId);
   const isCurrent = currentTrack?.id === track.id;
+  const downloading = isTrackDownloading(track.id);
 
   return (
     <Pressable
@@ -52,13 +53,21 @@ export function TrackRow({
           {track.title}
         </Text>
         <View style={styles.subRow}>
-          {track.downloaded && (
-            <Ionicons
-              name="arrow-down-circle"
-              size={14}
+          {downloading ? (
+            <ActivityIndicator
+              size="small"
               color={colors.accentBlue}
-              style={{ marginRight: 4 }}
+              style={{ marginRight: 6, transform: [{ scale: 0.7 }] }}
             />
+          ) : (
+            track.downloaded && (
+              <Ionicons
+                name="arrow-down-circle"
+                size={14}
+                color={colors.accentBlue}
+                style={{ marginRight: 4 }}
+              />
+            )
           )}
           <Text style={styles.subtitle} numberOfLines={1}>
             {album ? `${album.title} · ` : ''}

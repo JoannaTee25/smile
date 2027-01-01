@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -11,19 +12,73 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { colors } from '@smile/shared';
+import { colors, parsePairingUrl } from '@smile/shared';
 import { useSync } from './SyncContext';
 
 export function PairLaptopScreen() {
   const { pairWithLaptop, pairError, syncStatus } = useSync();
+  const [permission, requestPermission] = useCameraPermissions();
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [pairingUrl, setPairingUrl] = useState('');
   const [host, setHost] = useState('');
   const [port, setPort] = useState('47800');
   const [code, setCode] = useState('');
   const [connecting, setConnecting] = useState(false);
+  const scanHandledRef = useRef(false);
+
+  const handleOpenScanner = async () => {
+    if (Platform.OS === 'web') {
+      Alert.alert(
+        'Camera unavailable',
+        'Paste the pairing link or type the IP, Port, and Code manually.'
+      );
+      return;
+    }
+    if (!permission?.granted) {
+      const next = await requestPermission();
+      if (!next.granted) {
+        Alert.alert(
+          'Camera permission needed',
+          'Allow camera access in Settings to scan the QR code, or paste the pairing link below.'
+        );
+        return;
+      }
+    }
+    scanHandledRef.current = false;
+    setScannerOpen(true);
+  };
+
+  const handleBarcodeScanned = async ({ data }: { data: string }) => {
+    if (scanHandledRef.current || connecting) return;
+    const parsed = parsePairingUrl(data);
+    if (!parsed) return;
+
+    scanHandledRef.current = true;
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setScannerOpen(false);
+    setPairingUrl(data);
+    setHost(parsed.host);
+    setPort(String(parsed.port));
+    setCode(parsed.code);
+
+    setConnecting(true);
+    try {
+      const ok = await pairWithLaptop({
+        pairingUrl: data,
+        deviceName: 'iPhone',
+      });
+      if (ok) {
+        router.back();
+      }
+    } finally {
+      setConnecting(false);
+    }
+  };
 
   const handleConnect = async () => {
     if (connecting) return;
@@ -62,16 +117,48 @@ export function PairLaptopScreen() {
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.cameraFrame}>
-            <View style={[styles.corner, styles.tl]} />
-            <View style={[styles.corner, styles.tr]} />
-            <View style={[styles.corner, styles.bl]} />
-            <View style={[styles.corner, styles.br]} />
-            <Ionicons name="qr-code-outline" size={56} color={colors.accentBlue} />
-            <Text style={styles.cameraText}>
-              Camera QR scanner unlocks in Phase 4 dev build
-            </Text>
-          </View>
+          {scannerOpen ? (
+            <View style={styles.cameraActiveFrame}>
+              <CameraView
+                style={StyleSheet.absoluteFill}
+                facing="back"
+                barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                onBarcodeScanned={(event) => void handleBarcodeScanned(event)}
+              />
+              <View style={[styles.corner, styles.tl]} />
+              <View style={[styles.corner, styles.tr]} />
+              <View style={[styles.corner, styles.bl]} />
+              <View style={[styles.corner, styles.br]} />
+              <Pressable
+                style={styles.closeScannerBtn}
+                onPress={() => setScannerOpen(false)}
+              >
+                <Ionicons name="close" size={18} color="#FFFFFF" />
+                <Text style={styles.closeScannerText}>Close</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable
+              style={styles.cameraFrame}
+              onPress={() => void handleOpenScanner()}
+            >
+              <View style={[styles.corner, styles.tl]} />
+              <View style={[styles.corner, styles.tr]} />
+              <View style={[styles.corner, styles.bl]} />
+              <View style={[styles.corner, styles.br]} />
+              <Ionicons
+                name="qr-code-outline"
+                size={52}
+                color={colors.accentBlue}
+              />
+              <Text style={styles.cameraText}>
+                Tap to scan QR code with camera
+              </Text>
+              <Text style={styles.cameraSubText}>
+                Point at the QR code under Manage → Pair phone on your laptop
+              </Text>
+            </Pressable>
+          )}
 
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>Paste pairing link</Text>
@@ -167,18 +254,48 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
   },
   cameraFrame: {
-    height: 170,
+    height: 190,
     borderRadius: 16,
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
+    gap: 8,
+    paddingHorizontal: 28,
+    position: 'relative',
+  },
+  cameraActiveFrame: {
+    height: 220,
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#000000',
     position: 'relative',
   },
   cameraText: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  cameraSubText: {
     color: colors.textSecondary,
     fontSize: 12,
-    fontWeight: '600',
+    textAlign: 'center',
+  },
+  closeScannerBtn: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(18,18,18,0.78)',
+  },
+  closeScannerText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
   },
   corner: {
     position: 'absolute',

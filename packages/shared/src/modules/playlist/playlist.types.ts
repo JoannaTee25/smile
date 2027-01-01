@@ -6,4 +6,5 @@ export interface Playlist {
   updatedAt: string;
   isSystem?: boolean;
   coverUrl?: string | null;
+  coverFileName?: string | null;
 }

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Smile",
     "slug": "smile",
-    "version": "0.1.0",
+    "version": "0.4.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "smile",
@@ -10,11 +10,21 @@
     "backgroundColor": "#121212",
     "ios": {
       "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.joannatee.smile",
       "supportsTablet": false,
       "infoPlist": {
         "UIBackgroundModes": [
           "audio"
-        ]
+        ],
+        "NSCameraUsageDescription": "Smile uses your camera to scan the Wi-Fi pairing QR code shown on your Windows laptop.",
+        "NSLocalNetworkUsageDescription": "Smile connects to your Windows laptop on the same Wi-Fi to sync and play your MP3 library.",
+        "NSBonjourServices": [
+          "_smile-sync._tcp"
+        ],
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true,
+          "NSAllowsArbitraryLoads": true
+        }
       }
     },
     "android": {
@@ -38,6 +48,19 @@
           "backgroundColor": "#121212",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "enableBackgroundPlayback": true
+        }
+      ],
+      "expo-sqlite",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Smile to scan the pairing QR code on your laptop."
         }
       ]
     ],

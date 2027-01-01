@@ -7,6 +7,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { colors, greeting, timeAgo } from '@smile/shared';
@@ -19,7 +20,7 @@ import { TrackRow } from './TrackRow';
 export function MusicHomeScreen() {
   const { tracks, albums } = useMusic();
   const { playlists } = usePlaylists();
-  const { syncStatus } = useSync();
+  const { syncStatus, session } = useSync();
 
   const recentTracks = useMemo(
     () =>
@@ -135,9 +136,37 @@ export function MusicHomeScreen() {
           )}
         </View>
         {recentTracks.length === 0 ? (
-          <Text style={styles.emptyText}>
-            No songs yet. Pair with your laptop in Settings to sync your MP3s.
-          </Text>
+          session ? (
+            <Text style={styles.emptyText}>
+              No songs synced yet. Open Settings and tap &ldquo;Sync now&rdquo; to pull your MP3s from your laptop.
+            </Text>
+          ) : (
+            <View style={styles.emptyCard}>
+              <Ionicons
+                name="musical-notes-outline"
+                size={34}
+                color={colors.accentBlue}
+              />
+              <Text style={styles.emptyCardTitle}>Your Smile library is empty</Text>
+              <Text style={styles.emptyCardSub}>
+                Pair with your Windows laptop on the same Wi-Fi to sync and download your MP3s for offline playback.
+              </Text>
+              <Pressable
+                style={styles.pairCta}
+                onPress={() => router.push('/pair')}
+              >
+                <LinearGradient
+                  colors={[colors.accentBlue, colors.accentPurple]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.pairCtaInner}
+                >
+                  <Ionicons name="qr-code-outline" size={16} color="#0B0E14" />
+                  <Text style={styles.pairCtaText}>Pair with laptop</Text>
+                </LinearGradient>
+              </Pressable>
+            </View>
+          )
         ) : (
           <View>
             {recentTracks.slice(0, 8).map((track) => (
@@ -310,6 +339,45 @@ const styles = StyleSheet.create({
     fontSize: 14,
     paddingHorizontal: 16,
     paddingVertical: 12,
+  },
+  emptyCard: {
+    marginHorizontal: 16,
+    marginTop: 6,
+    padding: 20,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(56,189,248,0.35)',
+    alignItems: 'center',
+    gap: 8,
+  },
+  emptyCardTitle: {
+    color: colors.text,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  emptyCardSub: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  pairCta: {
+    marginTop: 6,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  pairCtaInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+  },
+  pairCtaText: {
+    color: '#0B0E14',
+    fontSize: 14,
+    fontWeight: '800',
   },
   sectionTitle: {
     color: colors.text,

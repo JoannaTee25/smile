@@ -21,7 +21,7 @@ type Filter = 'all' | 'songs' | 'playlists' | 'albums' | 'downloaded';
 type SortMode = 'recent' | 'az';
 
 export function MusicLibraryScreen() {
-  const { albums, tracks } = useMusic();
+  const { albums, tracks, downloadingTrackIds, downloadAllTracks } = useMusic();
   const { playlists, createPlaylist } = usePlaylists();
   const { playTrack } = usePlayer();
   const params = useLocalSearchParams<{ filter?: string }>();
@@ -187,13 +187,42 @@ export function MusicLibraryScreen() {
             {sort === 'recent' ? 'Recently added' : 'A–Z'}
           </Text>
         </Pressable>
-        <Pressable hitSlop={10} onPress={() => setGrid((g) => !g)}>
-          <Ionicons
-            name={grid ? 'list' : 'grid-outline'}
-            size={20}
-            color={colors.textSecondary}
-          />
-        </Pressable>
+        <View style={styles.controlsRight}>
+          {tracks.length > 0 && (
+            <Pressable
+              style={styles.downloadAllBtn}
+              disabled={
+                downloadingTrackIds.length > 0 ||
+                tracks.every((t) => t.downloaded)
+              }
+              onPress={() => void downloadAllTracks()}
+            >
+              <Ionicons
+                name={
+                  tracks.every((t) => t.downloaded)
+                    ? 'checkmark-circle'
+                    : 'arrow-down-circle-outline'
+                }
+                size={15}
+                color={colors.accentBlue}
+              />
+              <Text style={styles.downloadAllText}>
+                {downloadingTrackIds.length > 0
+                  ? `Downloading (${downloadingTrackIds.length})`
+                  : tracks.every((t) => t.downloaded)
+                  ? 'All downloaded'
+                  : 'Download all'}
+              </Text>
+            </Pressable>
+          )}
+          <Pressable hitSlop={10} onPress={() => setGrid((g) => !g)}>
+            <Ionicons
+              name={grid ? 'list' : 'grid-outline'}
+              size={20}
+              color={colors.textSecondary}
+            />
+          </Pressable>
+        </View>
       </View>
 
       <ScrollView
@@ -359,6 +388,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+  },
+  controlsRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  downloadAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(56,189,248,0.14)',
+  },
+  downloadAllText: {
+    color: colors.accentBlue,
+    fontSize: 12,
+    fontWeight: '600',
   },
   sortText: {
     color: colors.textSecondary,

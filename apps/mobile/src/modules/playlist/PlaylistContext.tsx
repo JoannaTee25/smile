@@ -6,13 +6,19 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import {
-  type Playlist,
-  type SyncPlaylistPushRecord,
-  type SyncPlaylistRecord,
-  mockPlaylists,
+import type {
+  Playlist,
+  SyncPlaylistPushRecord,
+  SyncPlaylistRecord,
 } from '@smile/shared';
 import { useMusic } from '../music/MusicContext';
+import {
+  buildMediaCoverUrl,
+  clearDirtyPlaylistsInDb,
+  loadPersistedLibrary,
+  saveCustomPlaylists,
+  saveDirtyPlaylistInDb,
+} from '../music/mobileDb';
 
 interface PlaylistContextValue {
   playlists: Playlist[];
@@ -20,7 +26,7 @@ interface PlaylistContextValue {
   addTrackToPlaylist: (playlistId: string, trackId: string) => void;
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => void;
   deletePlaylist: (playlistId: string) => void;
-  togglePlaylistDownload: (playlistId: string) => void;
+  togglePlaylistDownload: (playlistId: string) => Promise<void>;
   getDirtyPlaylists: () => SyncPlaylistPushRecord[];
   clearDirtyPlaylists: () => void;
   applySyncedPlaylists: (
@@ -33,111 +39,128 @@ interface PlaylistContextValue {
 
 const PlaylistContext = createContext<PlaylistContextValue | null>(null);
 
-function makeCoverUrl(
-  baseUrl: string,
-  fileName: string | null,
-  token: string
-): string | null {
-  if (!fileName) return null;
-  return `${baseUrl}/api/media/cover/${encodeURIComponent(fileName)}?token=${encodeURIComponent(token)}`;
-}
-
 export function PlaylistProvider({ children }: { children: React.ReactNode }) {
   const { tracks, setTrackIdsDownloaded } = useMusic();
-  const [customPlaylists, setCustomPlaylists] = useState<Playlist[]>(() =>
-    mockPlaylists.filter((pl) => pl.id !== 'pl-liked')
+
+  const initialRef = useRef<ReturnType<typeof loadPersistedLibrary> | null>(
+    null
   );
+  if (!initialRef.current) {
+    initialRef.current = loadPersistedLibrary();
+  }
+
+  const [customPlaylists, setCustomPlaylists] = useState<Playlist[]>(
+    () => initialRef.current!.playlists
+  );
+  const customPlaylistsRef = useRef<Playlist[]>(initialRef.current.playlists);
+  customPlaylistsRef.current = customPlaylists;
+
   const dirtyPlaylistsRef = useRef<Map<string, SyncPlaylistPushRecord>>(
-    new Map()
+    new Map(initialRef.current.dirtyPlaylists.map((p) => [p.id, p]))
   );
 
   // Liked Songs is derived directly from tracks so likes stay in sync with no duplicate state.
   const playlists = useMemo<Playlist[]>(() => {
-    const likedTemplate = mockPlaylists.find((pl) => pl.id === 'pl-liked');
     const likedPlaylist: Playlist = {
       id: 'pl-liked',
-      name: likedTemplate?.name ?? 'Liked Songs',
-      description:
-        likedTemplate?.description ?? 'Every track you tapped the heart on',
+      name: 'Liked Songs',
+      description: 'Every song you tapped the heart on',
       trackIds: tracks.filter((t) => t.liked).map((t) => t.id),
-      updatedAt: likedTemplate?.updatedAt ?? new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
       isSystem: true,
     };
 
     return [likedPlaylist, ...customPlaylists];
   }, [tracks, customPlaylists]);
 
-  const createPlaylist = useCallback(
-    (name: string): Playlist => {
-      const now = new Date().toISOString();
-      const newPl: Playlist = {
-        id: `pl-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
-        name: name.trim() || `Playlist #${customPlaylists.length + 1}`,
-        description: 'Created on iPhone',
-        trackIds: [],
-        updatedAt: now,
-      };
-      setCustomPlaylists((prev) => [...prev, newPl]);
-      dirtyPlaylistsRef.current.set(newPl.id, {
-        id: newPl.id,
-        name: newPl.name,
-        description: newPl.description,
-        trackIds: [],
-        updatedAt: now,
-        deletedAt: null,
-      });
-      return newPl;
-    },
-    [customPlaylists.length]
-  );
+  const createPlaylist = useCallback((name: string): Playlist => {
+    const now = new Date().toISOString();
+    const newPl: Playlist = {
+      id: `pl-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+      name: name.trim() || `Playlist #${customPlaylistsRef.current.length + 1}`,
+      description: 'Created on iPhone',
+      trackIds: [],
+      updatedAt: now,
+    };
+    const nextList = [...customPlaylistsRef.current, newPl];
+    customPlaylistsRef.current = nextList;
+    setCustomPlaylists(nextList);
+    saveCustomPlaylists(nextList);
+
+    const dirty: SyncPlaylistPushRecord = {
+      id: newPl.id,
+      name: newPl.name,
+      description: newPl.description,
+      trackIds: [],
+      updatedAt: now,
+      deletedAt: null,
+    };
+    dirtyPlaylistsRef.current.set(newPl.id, dirty);
+    saveDirtyPlaylistInDb(dirty);
+    return newPl;
+  }, []);
 
   const addTrackToPlaylist = useCallback((playlistId: string, trackId: string) => {
     if (playlistId === 'pl-liked') return;
     const now = new Date().toISOString();
-    setCustomPlaylists((prev) =>
-      prev.map((pl) => {
-        if (pl.id !== playlistId || pl.trackIds.includes(trackId)) return pl;
-        const next: Playlist = {
-          ...pl,
-          trackIds: [...pl.trackIds, trackId],
-          updatedAt: now,
-        };
-        dirtyPlaylistsRef.current.set(next.id, {
-          id: next.id,
-          name: next.name,
-          description: next.description,
-          trackIds: next.trackIds,
-          updatedAt: now,
-          deletedAt: null,
-        });
-        return next;
-      })
+    const existing = customPlaylistsRef.current.find((p) => p.id === playlistId);
+    if (!existing || existing.trackIds.includes(trackId)) return;
+
+    const updated: Playlist = {
+      ...existing,
+      trackIds: [...existing.trackIds, trackId],
+      updatedAt: now,
+    };
+    const nextList = customPlaylistsRef.current.map((pl) =>
+      pl.id === playlistId ? updated : pl
     );
+    customPlaylistsRef.current = nextList;
+    setCustomPlaylists(nextList);
+    saveCustomPlaylists(nextList);
+
+    const dirty: SyncPlaylistPushRecord = {
+      id: updated.id,
+      name: updated.name,
+      description: updated.description,
+      trackIds: updated.trackIds,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    dirtyPlaylistsRef.current.set(updated.id, dirty);
+    saveDirtyPlaylistInDb(dirty);
   }, []);
 
   const removeTrackFromPlaylist = useCallback(
     (playlistId: string, trackId: string) => {
       if (playlistId === 'pl-liked') return;
       const now = new Date().toISOString();
-      setCustomPlaylists((prev) =>
-        prev.map((pl) => {
-          if (pl.id !== playlistId) return pl;
-          const next: Playlist = {
-            ...pl,
-            trackIds: pl.trackIds.filter((id) => id !== trackId),
-            updatedAt: now,
-          };
-          dirtyPlaylistsRef.current.set(next.id, {
-            id: next.id,
-            name: next.name,
-            description: next.description,
-            trackIds: next.trackIds,
-            updatedAt: now,
-            deletedAt: null,
-          });
-          return next;
-        })
+      const existing = customPlaylistsRef.current.find(
+        (p) => p.id === playlistId
       );
+      if (!existing) return;
+
+      const updated: Playlist = {
+        ...existing,
+        trackIds: existing.trackIds.filter((id) => id !== trackId),
+        updatedAt: now,
+      };
+      const nextList = customPlaylistsRef.current.map((pl) =>
+        pl.id === playlistId ? updated : pl
+      );
+      customPlaylistsRef.current = nextList;
+      setCustomPlaylists(nextList);
+      saveCustomPlaylists(nextList);
+
+      const dirty: SyncPlaylistPushRecord = {
+        id: updated.id,
+        name: updated.name,
+        description: updated.description,
+        trackIds: updated.trackIds,
+        updatedAt: now,
+        deletedAt: null,
+      };
+      dirtyPlaylistsRef.current.set(updated.id, dirty);
+      saveDirtyPlaylistInDb(dirty);
     },
     []
   );
@@ -145,27 +168,33 @@ export function PlaylistProvider({ children }: { children: React.ReactNode }) {
   const deletePlaylist = useCallback((playlistId: string) => {
     if (playlistId === 'pl-liked') return;
     const now = new Date().toISOString();
-    setCustomPlaylists((prev) => {
-      const target = prev.find((p) => p.id === playlistId);
-      if (target) {
-        dirtyPlaylistsRef.current.set(playlistId, {
-          id: playlistId,
-          name: target.name,
-          description: target.description,
-          trackIds: [],
-          updatedAt: now,
-          deletedAt: now,
-        });
-      }
-      return prev.filter((p) => p.id !== playlistId);
-    });
+    const target = customPlaylistsRef.current.find((p) => p.id === playlistId);
+    const nextList = customPlaylistsRef.current.filter(
+      (p) => p.id !== playlistId
+    );
+    customPlaylistsRef.current = nextList;
+    setCustomPlaylists(nextList);
+    saveCustomPlaylists(nextList);
+
+    if (target) {
+      const dirty: SyncPlaylistPushRecord = {
+        id: playlistId,
+        name: target.name,
+        description: target.description,
+        trackIds: [],
+        updatedAt: now,
+        deletedAt: now,
+      };
+      dirtyPlaylistsRef.current.set(playlistId, dirty);
+      saveDirtyPlaylistInDb(dirty);
+    }
   }, []);
 
   const togglePlaylistDownload = useCallback(
-    (playlistId: string) => {
+    async (playlistId: string) => {
       const pl = playlists.find((p) => p.id === playlistId);
       if (!pl) return;
-      setTrackIdsDownloaded(pl.trackIds);
+      await setTrackIdsDownloaded(pl.trackIds);
     },
     [playlists, setTrackIdsDownloaded]
   );
@@ -177,6 +206,7 @@ export function PlaylistProvider({ children }: { children: React.ReactNode }) {
 
   const clearDirtyPlaylists = useCallback(() => {
     dirtyPlaylistsRef.current.clear();
+    clearDirtyPlaylistsInDb();
   }, []);
 
   const applySyncedPlaylists = useCallback(
@@ -191,41 +221,45 @@ export function PlaylistProvider({ children }: { children: React.ReactNode }) {
       );
 
       if (isFullSnapshot) {
-        setCustomPlaylists(
-          customRecords
-            .filter((r) => !r.deletedAt)
-            .map((r) => ({
-              id: r.id,
-              name: r.name,
-              description: r.description,
-              trackIds: r.trackIds,
-              updatedAt: r.updatedAt,
-              coverUrl: makeCoverUrl(mediaBaseUrl, r.coverFileName, token),
-            }))
-        );
+        const nextList: Playlist[] = customRecords
+          .filter((r) => !r.deletedAt)
+          .map((r) => ({
+            id: r.id,
+            name: r.name,
+            description: r.description,
+            trackIds: r.trackIds,
+            updatedAt: r.updatedAt,
+            coverFileName: r.coverFileName,
+            coverUrl: buildMediaCoverUrl(mediaBaseUrl, r.coverFileName, token),
+          }));
+        customPlaylistsRef.current = nextList;
+        setCustomPlaylists(nextList);
+        saveCustomPlaylists(nextList);
         return;
       }
 
       if (customRecords.length === 0) return;
 
-      setCustomPlaylists((prev) => {
-        const map = new Map(prev.map((p) => [p.id, p]));
-        for (const r of customRecords) {
-          if (r.deletedAt) {
-            map.delete(r.id);
-          } else {
-            map.set(r.id, {
-              id: r.id,
-              name: r.name,
-              description: r.description,
-              trackIds: r.trackIds,
-              updatedAt: r.updatedAt,
-              coverUrl: makeCoverUrl(mediaBaseUrl, r.coverFileName, token),
-            });
-          }
+      const map = new Map(customPlaylistsRef.current.map((p) => [p.id, p]));
+      for (const r of customRecords) {
+        if (r.deletedAt) {
+          map.delete(r.id);
+        } else {
+          map.set(r.id, {
+            id: r.id,
+            name: r.name,
+            description: r.description,
+            trackIds: r.trackIds,
+            updatedAt: r.updatedAt,
+            coverFileName: r.coverFileName,
+            coverUrl: buildMediaCoverUrl(mediaBaseUrl, r.coverFileName, token),
+          });
         }
-        return Array.from(map.values());
-      });
+      }
+      const nextList = Array.from(map.values());
+      customPlaylistsRef.current = nextList;
+      setCustomPlaylists(nextList);
+      saveCustomPlaylists(nextList);
     },
     []
   );

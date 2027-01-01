@@ -11,15 +11,14 @@ import { CoverTile } from '../music/CoverTile';
 
 export function MiniPlayer() {
   const { getAlbum, toggleLike } = useMusic();
-  const { currentTrack, isPlaying, progressMs, togglePlay } = usePlayer();
+  const { currentTrack, isPlaying, progressMs, durationMs, togglePlay } =
+    usePlayer();
 
   if (!currentTrack) return null;
 
   const album = getAlbum(currentTrack.albumId);
-  const ratio =
-    currentTrack.durationMs > 0
-      ? Math.min(1, progressMs / currentTrack.durationMs)
-      : 0;
+  const totalMs = durationMs > 0 ? durationMs : currentTrack.durationMs;
+  const ratio = totalMs > 0 ? Math.min(1, progressMs / totalMs) : 0;
 
   return (
     <Pressable
@@ -38,7 +37,7 @@ export function MiniPlayer() {
             {currentTrack.title}
           </Text>
           <Text style={styles.subtitle} numberOfLines={1}>
-            {album?.title ?? formatDuration(currentTrack.durationMs)}
+            {album?.title ?? formatDuration(totalMs)}
           </Text>
         </View>
         <Pressable

@@ -19,7 +19,8 @@ import { useSync } from '../sync/SyncContext';
 
 export function UserSettingsScreen() {
   const { profile, faceIdEnabled, setFaceIdEnabled } = useUser();
-  const { tracks, clearDownloads } = useMusic();
+  const { tracks, downloadingTrackIds, downloadAllTracks, clearDownloads } =
+    useMusic();
   const { syncStatus, session, pairError, syncNow, unpair } = useSync();
 
   const downloadedTracks = tracks.filter((t) => t.downloaded);
@@ -137,14 +138,37 @@ export function UserSettingsScreen() {
             </View>
           </View>
 
-          <Pressable style={styles.clearBtn} onPress={clearDownloads}>
+          {tracks.length > downloadedTracks.length && (
+            <Pressable
+              style={styles.downloadAllBtn}
+              disabled={downloadingTrackIds.length > 0}
+              onPress={() => void downloadAllTracks()}
+            >
+              {downloadingTrackIds.length > 0 ? (
+                <ActivityIndicator color={colors.accentBlue} size="small" />
+              ) : (
+                <Ionicons
+                  name="arrow-down-circle-outline"
+                  size={18}
+                  color={colors.accentBlue}
+                />
+              )}
+              <Text style={styles.downloadAllBtnText}>
+                {downloadingTrackIds.length > 0
+                  ? `Downloading (${downloadingTrackIds.length})...`
+                  : `Download all songs for offline (${tracks.length - downloadedTracks.length} left)`}
+              </Text>
+            </Pressable>
+          )}
+
+          <Pressable style={styles.clearBtn} onPress={() => void clearDownloads()}>
             <Text style={styles.clearBtnText}>Clear downloads</Text>
           </Pressable>
         </View>
 
         <Text style={styles.about}>
           Signed in as {profile.displayName} ({profile.role}){'\n'}
-          Smile v0.1 · Local Wi-Fi prototype (mock data){'\n'}
+          Smile v0.4 · Offline Wi-Fi Music Player{'\n'}
           Uploads are only allowed from your Windows desktop app.
         </Text>
       </ScrollView>
@@ -191,6 +215,20 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   rowLabel: { flex: 1, color: colors.text, fontSize: 15, fontWeight: '600' },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.divider },
+  downloadAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(56,189,248,0.16)',
+    borderRadius: 999,
+    paddingVertical: 10,
+  },
+  downloadAllBtnText: {
+    color: colors.accentBlue,
+    fontWeight: '700',
+    fontSize: 14,
+  },
   clearBtn: {
     backgroundColor: 'rgba(248,113,113,0.16)',
     borderRadius: 999,

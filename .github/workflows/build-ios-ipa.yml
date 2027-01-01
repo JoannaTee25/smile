@@ -1,0 +1,72 @@
+name: Build Unsigned iOS IPA (Sideloadly)
+
+# Manual trigger ONLY so normal git pushes do not consume free GitHub macOS minutes.
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    name: Build Unsigned Smile.ipa
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install workspace dependencies (skip Electron binary)
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm ci
+
+      - name: Prebuild iOS Xcode project
+        working-directory: apps/mobile
+        env:
+          CI: '1'
+        run: npx expo prebuild --platform ios --clean
+
+      - name: Build unsigned Release .app
+        working-directory: apps/mobile/ios
+        run: |
+          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
+          SCHEME="${WORKSPACE%.xcworkspace}"
+          echo "Building workspace=$WORKSPACE scheme=$SCHEME"
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            build
+
+      - name: Package Smile.ipa
+        working-directory: apps/mobile/ios
+        run: |
+          mkdir -p ipa/Payload
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "ERROR: Release .app bundle was not found."
+            exit 1
+          fi
+          cp -R "$APP_PATH" ipa/Payload/
+          cd ipa
+          zip -qry ../Smile.ipa Payload
+          ls -lh ../Smile.ipa
+
+      - name: Upload Smile.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Smile-unsigned-ios-ipa
+          path: apps/mobile/ios/Smile.ipa
+          retention-days: 30
